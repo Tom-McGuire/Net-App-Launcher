@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Network Suite Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.8.7.Beta',
+    defaultValue: 'v0.8.8.Beta',
   );
   static const String launcherRepoName = 'Net-App-Launcher';
   static const String defaultGithubOwner = 'Tom-McGuire';
@@ -26,28 +26,37 @@ class SuiteConstants {
       icon: Icons.radar,
     ),
     AppCatalogDefinition(
-      id: 'packet-inspector',
-      name: 'Packet Inspector',
-      repoName: 'Packet-Inspector',
-      defaultExecutableName: 'packet_inspector',
+      id: 'packet-scout',
+      name: 'Packet Scout',
+      repoName: 'Packet-Scout',
+      defaultExecutableName: 'packet_scout',
+      legacyId: 'packet-inspector',
+      legacyRepoName: 'Packet-Inspector',
+      legacyExecutableName: 'packet_inspector',
       category: 'Packet Analysis',
       summary: 'High-density packet decoder, stream reconstructor, and hex byte inspector for PCAP and live traffic.',
       icon: Icons.analytics,
     ),
     AppCatalogDefinition(
-      id: 'net-services',
-      name: 'Net Services Suite',
-      repoName: 'Net-Services',
-      defaultExecutableName: 'net_services',
+      id: 'service-scout',
+      name: 'Service Scout',
+      repoName: 'Service-Scout',
+      defaultExecutableName: 'service_scout',
+      legacyId: 'net-services',
+      legacyRepoName: 'Net-Services',
+      legacyExecutableName: 'net_services',
       category: 'Core Services',
       summary: 'Configurable standalone DHCP, DNS, and NTP network servers for isolated lab testing.',
       icon: Icons.dns,
     ),
     AppCatalogDefinition(
-      id: 'syslog-server',
-      name: 'Syslog Server',
-      repoName: 'Syslog-Server',
-      defaultExecutableName: 'syslog_server',
+      id: 'syslog-scout',
+      name: 'Syslog Scout',
+      repoName: 'Syslog-Scout',
+      defaultExecutableName: 'syslog_scout',
+      legacyId: 'syslog-server',
+      legacyRepoName: 'Syslog-Server',
+      legacyExecutableName: 'syslog_server',
       category: 'Monitoring & Logs',
       summary: 'RFC 3164 / 5424 high-speed UDP/TCP syslog collector with structured filtering and SQLite storage.',
       icon: Icons.receipt_long,
@@ -65,10 +74,13 @@ class SuiteConstants {
       dependencyInstallCmd: 'winget install -e --id WiresharkFoundation.Wireshark',
     ),
     AppCatalogDefinition(
-      id: 'net-bench',
-      name: 'Net Bench',
-      repoName: 'Net-Bench',
-      defaultExecutableName: 'net_bench',
+      id: 'bench-scout',
+      name: 'Bench Scout',
+      repoName: 'Bench-Scout',
+      defaultExecutableName: 'bench_scout',
+      legacyId: 'net-bench',
+      legacyRepoName: 'Net-Bench',
+      legacyExecutableName: 'net_bench',
       category: 'Performance',
       summary: 'Bandwidth, latency, and packet loss benchmarking with integrated iPerf3 client/server.',
       icon: Icons.speed,
@@ -77,10 +89,13 @@ class SuiteConstants {
       dependencyInstallCmd: 'winget install -e --id ar51an.iPerf3',
     ),
     AppCatalogDefinition(
-      id: 'igmp-tester',
-      name: 'IGMP Tester',
-      repoName: 'IGMP-Tester',
-      defaultExecutableName: 'igmp_tester',
+      id: 'multicast-scout',
+      name: 'Multicast Scout',
+      repoName: 'Multicast-Scout',
+      defaultExecutableName: 'multicast_scout',
+      legacyId: 'igmp-tester',
+      legacyRepoName: 'IGMP-Tester',
+      legacyExecutableName: 'igmp_tester',
       category: 'Multicast & L3',
       summary: 'IGMPv1/v2/v3 multicast group simulation, query injection, and multicast stream diagnostics.',
       icon: Icons.settings_input_antenna,
@@ -147,6 +162,9 @@ class AppCatalogDefinition {
   final String name;
   final String repoName;
   final String defaultExecutableName;
+  final String? legacyId;
+  final String? legacyRepoName;
+  final String? legacyExecutableName;
   final String category;
   final String summary;
   final IconData icon;
@@ -160,6 +178,9 @@ class AppCatalogDefinition {
     required this.name,
     required this.repoName,
     required this.defaultExecutableName,
+    this.legacyId,
+    this.legacyRepoName,
+    this.legacyExecutableName,
     required this.category,
     required this.summary,
     required this.icon,
@@ -168,6 +189,13 @@ class AppCatalogDefinition {
     this.dependencyInstallCmd,
     this.manualUrl,
   });
+
+  /// Candidate executable basenames in priority order (new name first, then legacy).
+  List<String> get candidateExecutableNames => [
+        defaultExecutableName,
+        if (legacyExecutableName != null && legacyExecutableName!.isNotEmpty)
+          legacyExecutableName!,
+      ];
 
   /// Default GitHub raw URL for this app's PDF user manual on `main`.
   String get defaultManualUrl =>

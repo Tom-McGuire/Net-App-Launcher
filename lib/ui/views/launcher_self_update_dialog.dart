@@ -126,10 +126,15 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
         setState(() {
           _status = 'Launching installer and updating application...';
         });
-        // Launch Inno Setup installer silently and restart application
+        // Launch Inno Setup installer silently and relaunch application on completion
         await Process.start(
           targetFile.path,
-          ['/SILENT', '/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS'],
+          [
+            '/SILENT',
+            '/CLOSEAPPLICATIONS',
+            '/RESTARTAPPLICATIONS',
+            '/RELAUNCH=1',
+          ],
           mode: ProcessStartMode.detached,
         );
         await Future.delayed(const Duration(milliseconds: 600));

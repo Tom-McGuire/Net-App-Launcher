@@ -259,7 +259,15 @@ class GitHubService {
     final results = <String, ReleaseInfo>{};
 
     final futures = catalog.map((app) async {
-      final release = await fetchLatestRelease(app.repoName, forceRefresh: forceRefresh);
+      var release = await fetchLatestRelease(app.repoName, forceRefresh: forceRefresh);
+      if (release == null &&
+          app.legacyRepoName != null &&
+          app.legacyRepoName!.trim().isNotEmpty) {
+        release = await fetchLatestRelease(
+          app.legacyRepoName!,
+          forceRefresh: forceRefresh,
+        );
+      }
       if (release != null) {
         results[app.id] = release;
       }

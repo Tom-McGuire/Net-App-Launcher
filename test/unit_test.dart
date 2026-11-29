@@ -1227,7 +1227,7 @@ void main() {
 
       // Only published or installed apps should appear
       expect(apps.any((a) => a.id == 'arp-scout'), isTrue);
-      expect(apps.any((a) => a.id == 'packet-inspector'), isTrue);
+      expect(apps.any((a) => a.id == 'packet-scout'), isTrue);
 
       final arpApp = apps.firstWhere((a) => a.id == 'arp-scout');
       expect(arpApp.status, AppStatus.updateAvailable);
@@ -1235,7 +1235,7 @@ void main() {
       expect(arpApp.latestRelease?.tagName, 'v1.2.0');
       expect(arpApp.canLaunch, isTrue);
 
-      final packetApp = apps.firstWhere((a) => a.id == 'packet-inspector');
+      final packetApp = apps.firstWhere((a) => a.id == 'packet-scout');
       expect(packetApp.status, AppStatus.notInstalled);
       expect(packetApp.canLaunch, isFalse);
 
@@ -1336,6 +1336,160 @@ void main() {
       vm.toggleShowUnreleased();
       expect(vm.showUnreleased, isTrue);
       expect(vm.apps.length, greaterThanOrEqualTo(prevCount));
+    });
+  });
+
+  group('Scout Rebrand Dual Legacy/New Support', () {
+    late Directory tempDir;
+    late LocalAppRegistry registry;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('scout_rebrand_test_');
+      registry = LocalAppRegistry(customBaseDir: tempDir.path);
+    });
+
+    tearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    test('catalog includes all 5 rebranded Scout apps with legacy metadata', () {
+      final expected = {
+        'packet-scout': ('Packet-Inspector', 'packet-inspector', 'packet_inspector'),
+        'service-scout': ('Net-Services', 'net-services', 'net_services'),
+        'syslog-scout': ('Syslog-Server', 'syslog-server', 'syslog_server'),
+        'bench-scout': ('Net-Bench', 'net-bench', 'net_bench'),
+        'multicast-scout': ('IGMP-Tester', 'igmp-tester', 'igmp_tester'),
+      };
+
+      for (final entry in expected.entries) {
+        final def = SuiteConstants.catalog.firstWhere((c) => c.id == entry.key);
+        expect(def.legacyRepoName, entry.value.$1);
+        expect(def.legacyId, entry.value.$2);
+        expect(def.legacyExecutableName, entry.value.$3);
+      }
+    });
+
+    test('fetchAllPublicReleases falls back to legacyRepoName when repoName returns 404', () async {
+      const def = AppCatalogDefinition(
+        id: 'packet-scout',
+        name: 'Packet Scout',
+        repoName: 'Packet-Scout',
+        defaultExecutableName: 'packet_scout',
+        legacyId: 'packet-inspector',
+        legacyRepoName: 'Packet-Inspector',
+        legacyExecutableName: 'packet_inspector',
+        category: 'Packet Analysis',
+        summary: 'Packet decoder',
+        icon: Icons.analytics,
+      );
+
+      final requestedPaths = <String>[];
+      final fakeClient = FakeHttpClient((request) async {
+        requestedPaths.add(request.url.path);
+        if (request.url.path.contains('/Packet-Scout/')) {
+          return http.StreamedResponse(const Stream.empty(), 404);
+        }
+        if (request.url.path.contains('/Packet-Inspector/')) {
+          final jsonStr = jsonEncode({
+            'tag_name': 'v0.6.0.Beta',
+            'name': 'v0.6.0.Beta',
+            'published_at': '2026-11-20T12:00:00Z',
+            'body': 'Legacy repo release',
+            'assets': const [],
+          });
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(jsonStr)),
+            200,
+          );
+        }
+        return http.StreamedResponse(const Stream.empty(), 404);
+      });
+
+      final gh = GitHubService(client: fakeClient, customCacheDir: tempDir.path);
+      final releases = await gh.fetchAllPublicReleases([def]);
+
+      expect(releases.containsKey('packet-scout'), isTrue);
+      expect(releases['packet-scout']!.tagName, 'v0.6.0.Beta');
+      expect(requestedPaths.any((p) => p.contains('/Packet-Scout/')), isTrue);
+      expect(requestedPaths.any((p) => p.contains('/Packet-Inspector/')), isTrue);
+    });
+
+    test('findExecutableInDirectoryCandidates resolves both new and legacy executable names', () {
+      final appDir = Directory(p.join(tempDir.path, 'apps', 'packet-scout'))
+        ..createSync(recursive: true);
+
+      final legacyBinName =
+          Platform.isWindows ? 'packet_inspector.exe' : 'packet_inspector';
+      final legacyBin = File(p.join(appDir.path, legacyBinName))
+        ..writeAsStringSync('legacy-bin');
+
+      final foundLegacy = registry.findExecutableInDirectoryCandidates(
+        appDir.path,
+        const ['packet_scout', 'packet_inspector'],
+      );
+      expect(foundLegacy, legacyBin.path);
+
+      final newBinName =
+          Platform.isWindows ? 'packet_scout.exe' : 'packet_scout';
+      final newBin = File(p.join(appDir.path, newBinName))
+        ..writeAsStringSync('new-bin');
+
+      final foundNew = registry.findExecutableInDirectoryCandidates(
+        appDir.path,
+        const ['packet_scout', 'packet_inspector'],
+      );
+      expect(foundNew, newBin.path);
+    });
+
+    test('SuiteRepository detects legacyId installation and cleans it up on uninstall', () async {
+      final legacyDir = Directory(registry.getAppInstallPath('packet-inspector'))
+        ..createSync(recursive: true);
+      final legacyExe = File(
+        p.join(
+          legacyDir.path,
+          Platform.isWindows ? 'packet_inspector.exe' : 'packet_inspector',
+        ),
+      )..writeAsStringSync('binary');
+
+      registry.recordInstallation(
+        InstalledAppRecord(
+          appId: 'packet-inspector',
+          version: 'v0.5.0.Beta',
+          installPath: legacyDir.path,
+          executablePath: legacyExe.path,
+          installedAt: DateTime(2026, 11, 1),
+        ),
+      );
+
+      final fakeClient = FakeHttpClient((request) async {
+        if (request.url.path.contains('/Packet-Scout/releases/latest')) {
+          final jsonStr = jsonEncode({
+            'tag_name': 'v0.7.0.Beta',
+            'name': 'v0.7.0.Beta',
+            'published_at': '2026-11-29T12:00:00Z',
+            'body': 'Rebranded release',
+            'assets': const [],
+          });
+          return http.StreamedResponse(Stream.value(utf8.encode(jsonStr)), 200);
+        }
+        return http.StreamedResponse(const Stream.empty(), 404);
+      });
+
+      final gh = GitHubService(client: fakeClient, customCacheDir: tempDir.path);
+      final repo = SuiteRepository(gitHubService: gh, registry: registry);
+
+      final apps = await repo.loadSuiteApps(includeUnreleased: true);
+      final packetScout = apps.firstWhere((a) => a.id == 'packet-scout');
+
+      expect(packetScout.installedVersion, 'v0.5.0.Beta');
+      expect(packetScout.executablePath, legacyExe.path);
+      expect(packetScout.status, AppStatus.updateAvailable);
+
+      repo.uninstallApp('packet-scout');
+      expect(registry.loadRegistry().containsKey('packet-inspector'), isFalse);
+      expect(legacyDir.existsSync(), isFalse);
     });
 
     test('rateLimitResetDescription handles negative, seconds, and minutes formats', () async {

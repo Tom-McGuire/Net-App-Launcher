@@ -63,6 +63,7 @@ class AppInstallerService {
   Future<String> installOrUpdateApp({
     required String appId,
     required String defaultExecutableName,
+    List<String> candidateExecutableNames = const [],
     required ReleaseInfo release,
     required DownloadProgressCallback onProgress,
     void Function(String message)? onStatusUpdate,
@@ -125,7 +126,14 @@ class AppInstallerService {
       await Isolate.run(() => extractArchiveSafely(tempFilePath, destPath));
 
       // 4. Locate executable
-      final exePath = registry.findExecutableInDirectory(destinationDir.path, defaultExecutableName);
+      final candidates = <String>[
+        defaultExecutableName,
+        ...candidateExecutableNames,
+      ];
+      final exePath = registry.findExecutableInDirectoryCandidates(
+        destinationDir.path,
+        candidates,
+      );
       if (exePath == null) {
         throw Exception('Application extracted successfully, but executable could not be identified in $targetDir');
       }

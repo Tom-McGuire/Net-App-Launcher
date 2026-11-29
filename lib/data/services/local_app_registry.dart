@@ -152,23 +152,43 @@ class LocalAppRegistry {
 
   /// Discovers the primary binary/executable inside an application directory.
   String? findExecutableInDirectory(String dirPath, String fallbackName) {
+    return findExecutableInDirectoryCandidates(dirPath, [fallbackName]);
+  }
+
+  /// Discovers the primary binary/executable inside [dirPath], checking all
+  /// [candidateNames] in priority order before falling back to generic binary
+  /// scanning.
+  String? findExecutableInDirectoryCandidates(
+    String dirPath,
+    List<String> candidateNames,
+  ) {
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return null;
 
-    if (Platform.isWindows) {
-      final expectedExe = '$fallbackName.exe'.toLowerCase();
+    final names = candidateNames
+        .map((n) => n.trim())
+        .where((n) => n.isNotEmpty)
+        .toList();
+    if (names.isEmpty) return null;
 
-      // 1. Check direct match in root first
-      final rootCandidate = File(p.join(dirPath, '$fallbackName.exe'));
-      if (rootCandidate.existsSync()) {
-        return rootCandidate.path;
+    if (Platform.isWindows) {
+      // 1. Check direct match in root first for each candidate
+      for (final name in names) {
+        final rootCandidate = File(p.join(dirPath, '$name.exe'));
+        if (rootCandidate.existsSync()) {
+          return rootCandidate.path;
+        }
       }
 
       // 2. Check recursive match for exact expected executable name
+      final expectedExes = names.map((n) => '$n.exe'.toLowerCase()).toList();
       final allEntities = dir.listSync(recursive: true, followLinks: false);
-      for (final entity in allEntities) {
-        if (entity is File && p.basename(entity.path).toLowerCase() == expectedExe) {
-          return entity.path;
+      for (final expectedExe in expectedExes) {
+        for (final entity in allEntities) {
+          if (entity is File &&
+              p.basename(entity.path).toLowerCase() == expectedExe) {
+            return entity.path;
+          }
         }
       }
 
@@ -186,10 +206,11 @@ class LocalAppRegistry {
       final entities = dir.listSync(recursive: true, followLinks: false);
       for (final entity in entities) {
         if (entity is Directory && entity.path.endsWith('.app')) {
-          // Prefer inner Mach-O executable if it matches fallbackName
-          final innerExe = File(p.join(entity.path, 'Contents', 'MacOS', fallbackName));
-          if (innerExe.existsSync()) {
-            return innerExe.path;
+          for (final name in names) {
+            final innerExe = File(p.join(entity.path, 'Contents', 'MacOS', name));
+            if (innerExe.existsSync()) {
+              return innerExe.path;
+            }
           }
           final macosDir = Directory(p.join(entity.path, 'Contents', 'MacOS'));
           if (macosDir.existsSync()) {
@@ -202,14 +223,18 @@ class LocalAppRegistry {
         }
       }
     } else {
-      // Linux: Look for file matching fallbackName in root or subdirectories
-      final rootFile = File(p.join(dirPath, fallbackName));
-      if (rootFile.existsSync()) return rootFile.path;
+      // Linux: Look for file matching any candidate name in root or subdirectories
+      for (final name in names) {
+        final rootFile = File(p.join(dirPath, name));
+        if (rootFile.existsSync()) return rootFile.path;
+      }
 
       final allEntities = dir.listSync(recursive: true, followLinks: false);
-      for (final entity in allEntities) {
-        if (entity is File && p.basename(entity.path) == fallbackName) {
-          return entity.path;
+      for (final name in names) {
+        for (final entity in allEntities) {
+          if (entity is File && p.basename(entity.path) == name) {
+            return entity.path;
+          }
         }
       }
 

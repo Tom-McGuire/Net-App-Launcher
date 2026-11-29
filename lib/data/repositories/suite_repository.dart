@@ -69,8 +69,11 @@ class SuiteRepository {
     final apps = <SuiteApp>[];
 
     for (final def in catalog) {
-      final release = releases[def.repoName] ?? releases[def.id];
-      final installed = installedMap[def.id];
+      final release = releases[def.repoName] ??
+          releases[def.id] ??
+          (def.legacyRepoName != null ? releases[def.legacyRepoName!] : null);
+      final installed = installedMap[def.id] ??
+          (def.legacyId != null ? installedMap[def.legacyId!] : null);
       final isPublic = release != null;
 
       // Check external CLI dependency if required
@@ -86,7 +89,10 @@ class SuiteRepository {
       // Determine executable path
       String? exePath = installed?.executablePath;
       if (!LocalAppRegistry.executableExists(exePath) && installed != null) {
-        exePath = _registry.findExecutableInDirectory(installed.installPath, def.defaultExecutableName);
+        exePath = _registry.findExecutableInDirectoryCandidates(
+          installed.installPath,
+          def.candidateExecutableNames,
+        );
       }
 
       // Check if binary or .app bundle actually exists on disk
@@ -164,14 +170,26 @@ class SuiteRepository {
     if (_runnerService.isAppRunning(app.id)) {
       _runnerService.terminateApp(app.id);
     }
+    final legacyId = app.definition.legacyId;
+    if (legacyId != null && _runnerService.isAppRunning(legacyId)) {
+      _runnerService.terminateApp(legacyId);
+    }
 
-    return _installerService.installOrUpdateApp(
+    final exePath = await _installerService.installOrUpdateApp(
       appId: app.id,
       defaultExecutableName: app.definition.defaultExecutableName,
+      candidateExecutableNames: app.definition.candidateExecutableNames,
       release: release,
       onProgress: onProgress,
       onStatusUpdate: onStatusUpdate,
     );
+
+    // Clean up legacy installation record & directory after migrating to new app ID
+    if (legacyId != null && legacyId.isNotEmpty) {
+      _registry.removeInstallation(legacyId, deleteFiles: true);
+    }
+
+    return exePath;
   }
 
   /// Launches a suite app.
@@ -198,11 +216,20 @@ class SuiteRepository {
     _runnerService.terminateApp(appId);
   }
 
-  /// Uninstalls an application from local disk.
+  /// Uninstalls an application from local disk (including any legacy installation).
   void uninstallApp(String appId) {
     if (_runnerService.isAppRunning(appId)) {
       _runnerService.terminateApp(appId);
     }
     _registry.removeInstallation(appId, deleteFiles: true);
+
+    for (final def in SuiteConstants.catalog) {
+      if (def.id == appId && def.legacyId != null) {
+        if (_runnerService.isAppRunning(def.legacyId!)) {
+          _runnerService.terminateApp(def.legacyId!);
+        }
+        _registry.removeInstallation(def.legacyId!, deleteFiles: true);
+      }
+    }
   }
 }
