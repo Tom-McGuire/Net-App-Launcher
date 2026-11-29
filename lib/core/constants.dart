@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Network Suite Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.8.6.Beta',
+    defaultValue: 'v0.8.7.Beta',
   );
   static const String launcherRepoName = 'Net-App-Launcher';
   static const String defaultGithubOwner = 'Tom-McGuire';
@@ -129,6 +129,15 @@ class SuiteConstants {
       category: 'Topology & Routing',
       summary: 'Vendor-neutral network topology canvas, VLAN/STP simulation, and subnet planning design sandbox.',
       icon: Icons.account_tree,
+    ),
+    AppCatalogDefinition(
+      id: 'show-scout',
+      name: 'Show Scout',
+      repoName: 'Show-Scout',
+      defaultExecutableName: 'show_scout',
+      category: 'Monitoring & AV',
+      summary: 'Live production & AV network health monitor with SNMPv2c switch telemetry, Syslog correlation, and baseline diffing.',
+      icon: Icons.monitor_heart,
     ),
   ];
 }
