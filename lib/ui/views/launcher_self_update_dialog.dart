@@ -1,17 +1,21 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
-import 'package:path/path.dart' as p;
 import '../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../../data/services/app_installer_service.dart';
+import '../../data/services/launcher_self_update_service.dart';
 import '../../domain/models/release_info.dart';
 
 class LauncherSelfUpdateDialog extends StatefulWidget {
   final ReleaseInfo release;
+  final LauncherSelfUpdateService? updateService;
 
-  const LauncherSelfUpdateDialog({super.key, required this.release});
+  const LauncherSelfUpdateDialog({
+    super.key,
+    required this.release,
+    this.updateService,
+  });
 
   /// Validates and opens an external HTTPS URL without invoking a command shell (`cmd.exe`).
   static bool isValidExternalHttpsUrl(String url) {
@@ -48,21 +52,28 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
   int _totalBytes = 0;
   String _status = '';
   String? _errorMessage;
-  http.Client? _activeClient;
+  DownloadCancelToken? _cancelToken;
+  DateTime _lastProgressUiUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+  int _lastProgressPercent = -1;
+
+  LauncherSelfUpdateService get _service =>
+      widget.updateService ?? LauncherSelfUpdateService();
 
   @override
   void dispose() {
-    _activeClient?.close();
+    _cancelToken?.cancel();
     super.dispose();
   }
 
+  void _cancelUpdate() {
+    _cancelToken?.cancel();
+  }
+
   Future<void> _startUpdate(ReleaseAsset asset) async {
-    if (!AppInstallerService.isTrustedDownloadUrl(asset.downloadUrl)) {
-      setState(() {
-        _errorMessage = 'Blocked download from untrusted or non-HTTPS URL: ${asset.downloadUrl}';
-      });
-      return;
-    }
+    final cancelToken = DownloadCancelToken();
+    _cancelToken = cancelToken;
+    _lastProgressPercent = -1;
+    _lastProgressUiUpdate = DateTime.fromMillisecondsSinceEpoch(0);
 
     setState(() {
       _isUpdating = true;
@@ -73,97 +84,62 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
       _errorMessage = null;
     });
 
-    final client = http.Client();
-    _activeClient = client;
-
     try {
-      final safeName = p.basename(asset.name.trim());
-      final tempDir = Directory.systemTemp.createTempSync('launcher_update_');
-      final targetFile = File(p.join(tempDir.path, safeName));
+      final verifiedPath = await _service.downloadAndVerifyAsset(
+        asset: asset,
+        cancelToken: cancelToken,
+        onStatusUpdate: (msg) {
+          if (!mounted) return;
+          setState(() {
+            _status = msg;
+          });
+        },
+        onProgress: (progress, received, total) {
+          if (!mounted) return;
+          final effectiveTotal = total > 0 ? total : asset.sizeBytes;
+          final effectiveProgress = effectiveTotal > 0
+              ? (received / effectiveTotal).clamp(0.0, 1.0)
+              : progress;
+          final percent = (effectiveProgress * 100).floor();
+          final now = DateTime.now();
+          final shouldNotify = percent != _lastProgressPercent ||
+              now.difference(_lastProgressUiUpdate) >= const Duration(milliseconds: 100) ||
+              received == effectiveTotal;
+          if (!shouldNotify) return;
 
-      final request = http.Request('GET', Uri.parse(asset.downloadUrl));
-      final response = await client.send(request);
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('Download failed with HTTP status ${response.statusCode}');
-      }
-
-      final total = response.contentLength ?? asset.sizeBytes;
-      if (mounted) {
-        setState(() {
-          _totalBytes = total;
-          _status = 'Downloading ${asset.name}...';
-        });
-      }
-
-      final sink = targetFile.openWrite();
-      int received = 0;
-
-      await for (final chunk in response.stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (mounted) {
+          _lastProgressPercent = percent;
+          _lastProgressUiUpdate = now;
           setState(() {
             _bytesReceived = received;
-            if (total > 0) {
-              _progress = (received / total).clamp(0.0, 1.0);
-            }
+            _totalBytes = effectiveTotal;
+            _progress = effectiveProgress;
           });
-        }
-      }
-      await sink.flush();
-      await sink.close();
-
-      if (total > 0 && received != total) {
-        throw HttpException('Download incomplete: expected $total bytes, received $received bytes');
-      }
+        },
+      );
 
       if (!mounted) return;
 
-      final lowerName = targetFile.path.toLowerCase();
+      final outcome = await _service.launchVerifiedUpdate(
+        verifiedPath,
+        onStatusUpdate: (msg) {
+          if (!mounted) return;
+          setState(() {
+            _status = msg;
+          });
+        },
+      );
 
-      if (Platform.isWindows && lowerName.endsWith('.exe')) {
+      if (mounted) {
         setState(() {
-          _status = 'Launching installer and updating application...';
+          _status = outcome.statusMessage;
+          _isUpdating = false;
         });
-        // Launch Inno Setup installer silently and relaunch application on completion
-        await Process.start(
-          targetFile.path,
-          [
-            '/SILENT',
-            '/CLOSEAPPLICATIONS',
-            '/RESTARTAPPLICATIONS',
-            '/RELAUNCH=1',
-          ],
-          mode: ProcessStartMode.detached,
-        );
-        await Future.delayed(const Duration(milliseconds: 600));
-        exit(0);
-      } else if (Platform.isMacOS && lowerName.endsWith('.dmg')) {
+      }
+    } on DownloadCancelledException {
+      if (mounted) {
         setState(() {
-          _status = 'Opening installer disk image...';
-        });
-        await Process.run('open', [targetFile.path]);
-        if (mounted) {
-          setState(() {
-            _status = 'Disk image mounted. Drag Network Suite Launcher to your Applications folder.';
-            _isUpdating = false;
-          });
-        }
-      } else if (Platform.isLinux && lowerName.endsWith('.deb')) {
-        setState(() {
-          _status = 'Opening package installer...';
-        });
-        await Process.run('xdg-open', [targetFile.path]);
-        if (mounted) {
-          setState(() {
-            _status = 'Package opened. Follow system installer prompts to finalize update.';
-            _isUpdating = false;
-          });
-        }
-      } else {
-        setState(() {
-          _status = 'Package downloaded to: ${targetFile.path}';
+          _status = '';
+          _errorMessage = 'Update download cancelled.';
           _isUpdating = false;
         });
       }
@@ -175,8 +151,9 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
         });
       }
     } finally {
-      client.close();
-      _activeClient = null;
+      if (identical(_cancelToken, cancelToken)) {
+        _cancelToken = null;
+      }
     }
   }
 
@@ -412,8 +389,10 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: _isUpdating ? null : () => Navigator.of(context).pop(),
-                      child: const Text('Later'),
+                      onPressed: _isUpdating
+                          ? _cancelUpdate
+                          : () => Navigator.of(context).pop(),
+                      child: Text(_isUpdating ? 'Cancel' : 'Later'),
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.open_in_browser, size: 15),

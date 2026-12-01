@@ -350,7 +350,36 @@ void main() {
     await tester.tap(find.text('Manual'));
     expect(manualClicked, isTrue);
 
-    // 3. Downloading state
+    // 4. Running state disables the Running button while keeping Stop enabled (H4)
+    var relaunchTapped = false;
+    var stopTapped = false;
+    final runningApp = installedApp.copyWith(isRunning: true);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppCardItem(
+            app: runningApp,
+            onInstallOrUpdate: () {},
+            onLaunch: () => relaunchTapped = true,
+            onStop: () => stopTapped = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Running'), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
+    await tester.tap(find.text('Running'));
+    await tester.pump();
+    expect(relaunchTapped, isFalse);
+
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(stopTapped, isTrue);
+
+    // 5. Downloading state
     const downloadingApp = SuiteApp(
       definition: def,
       status: AppStatus.downloading,

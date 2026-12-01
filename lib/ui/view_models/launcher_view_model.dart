@@ -1,13 +1,17 @@
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants.dart';
+import '../../data/repositories/suite_repository.dart';
+import '../../data/services/app_installer_service.dart';
+import '../../data/services/local_app_registry.dart';
 import '../../domain/models/network_adapter_option.dart';
 import '../../domain/models/release_info.dart';
 import '../../domain/models/suite_app.dart';
-import '../../data/repositories/suite_repository.dart';
 
 class LauncherViewModel extends ChangeNotifier {
   final SuiteRepository _repository;
+  bool _disposed = false;
+  DownloadCancelToken? _activeCancelToken;
 
   LauncherViewModel({SuiteRepository? repository})
       : _repository = repository ?? SuiteRepository() {
@@ -36,6 +40,7 @@ class LauncherViewModel extends ChangeNotifier {
   String? get selectedCategory => _selectedCategory;
   bool get showUnreleased => _showUnreleased;
   String? get activeDownloadingAppId => _activeDownloadingAppId;
+  bool get isDownloading => _activeDownloadingAppId != null;
   double get activeDownloadProgress => _activeDownloadProgress;
   String? get activeStatusMessage => _activeStatusMessage;
   String? get errorMessage => _errorMessage;
@@ -43,6 +48,30 @@ class LauncherViewModel extends ChangeNotifier {
   DateTime? get rateLimitResetTime => _repository.rateLimitResetTime;
   List<NetworkAdapterOption> get adapters => _adapters;
   NetworkAdapterOption? get selectedAdapter => _selectedAdapter;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  bool _updateAppById(String appId, SuiteApp Function(SuiteApp current) updater) {
+    final idx = _apps.indexWhere((a) => a.id == appId);
+    if (idx == -1) return false;
+    _apps[idx] = updater(_apps[idx]);
+    return true;
+  }
+
+  SuiteApp? findAppById(String appId) {
+    for (final app in _apps) {
+      if (app.id == appId) return app;
+    }
+    return null;
+  }
+
+  void cancelActiveDownload() {
+    _activeCancelToken?.cancel();
+  }
 
   String? get rateLimitResetDescription {
     final reset = _repository.rateLimitResetTime;
@@ -122,6 +151,7 @@ class LauncherViewModel extends ChangeNotifier {
     final list = await (discoverFn != null
         ? discoverFn()
         : NetworkAdapterOption.discoverAdapters());
+    if (_disposed) return;
     _adapters = list;
     if (_selectedAdapter != null) {
       if (!_adapters.contains(_selectedAdapter)) {
@@ -130,10 +160,11 @@ class LauncherViewModel extends ChangeNotifier {
     } else if (!_hasUserSelectedAdapter) {
       _selectedAdapter = _adapters.firstOrNull;
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   void toggleShowUnreleased() {
+    if (isDownloading) return;
     _showUnreleased = !_showUnreleased;
     loadApps();
   }
@@ -141,7 +172,7 @@ class LauncherViewModel extends ChangeNotifier {
   Future<void> loadApps({bool forceRefresh = false}) async {
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final results = await Future.wait([
@@ -151,90 +182,159 @@ class LauncherViewModel extends ChangeNotifier {
         ),
         _repository.checkLauncherSelfUpdate(forceRefresh: forceRefresh),
       ]);
-      _apps = results[0] as List<SuiteApp>;
+      if (_disposed) return;
+
+      final loadedApps = results[0] as List<SuiteApp>;
+      // Preserve in-progress download state if loadApps raced with an active install
+      final activeId = _activeDownloadingAppId;
+      if (activeId != null) {
+        final activeIdx = loadedApps.indexWhere((a) => a.id == activeId);
+        if (activeIdx != -1) {
+          loadedApps[activeIdx] = loadedApps[activeIdx].copyWith(
+            status: AppStatus.downloading,
+            downloadProgress: _activeDownloadProgress,
+            statusMessage: _activeStatusMessage,
+          );
+        }
+      }
+
+      _apps = loadedApps;
       _launcherSelfUpdate = results[1] as ReleaseInfo?;
     } catch (e) {
       _errorMessage = 'Failed to discover suite applications: $e';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
   Future<void> installOrUpdate(SuiteApp app) async {
     if (_activeDownloadingAppId != null) return;
 
+    final previousStatus = app.status;
+    final cancelToken = DownloadCancelToken();
+    _activeCancelToken = cancelToken;
     _activeDownloadingAppId = app.id;
     _activeDownloadProgress = 0.0;
     _activeStatusMessage = 'Initializing download...';
     _errorMessage = null;
 
-    // Update app status locally to downloading
-    final idx = _apps.indexWhere((a) => a.id == app.id);
-    if (idx != -1) {
-      _apps[idx] = app.copyWith(
+    var lastNotifiedPercent = -1;
+    var lastProgressNotifyTime = DateTime.fromMillisecondsSinceEpoch(0);
+
+    // Update app status locally to downloading (always resolved by app.id)
+    if (_updateAppById(
+      app.id,
+      (current) => current.copyWith(
         status: AppStatus.downloading,
         downloadProgress: 0.0,
         statusMessage: _activeStatusMessage,
-      );
-      notifyListeners();
+      ),
+    )) {
+      _safeNotify();
     }
 
     try {
       final exePath = await _repository.installApp(
         app: app,
+        cancelToken: cancelToken,
         onProgress: (progress, received, total) {
           _activeDownloadProgress = progress;
-          if (idx != -1) {
-            _apps[idx] = _apps[idx].copyWith(
+          final percent = (progress * 100).floor();
+          final now = DateTime.now();
+          final shouldNotify = percent != lastNotifiedPercent ||
+              now.difference(lastProgressNotifyTime) >= const Duration(milliseconds: 100) ||
+              progress >= 1.0;
+          if (!shouldNotify) return;
+
+          lastNotifiedPercent = percent;
+          lastProgressNotifyTime = now;
+          final msg = total > 0
+              ? 'Downloading: ${(progress * 100).toStringAsFixed(0)}%'
+              : 'Downloading: ${(received / (1024 * 1024)).toStringAsFixed(1)} MB';
+          _activeStatusMessage = msg;
+
+          if (_updateAppById(
+            app.id,
+            (current) => current.copyWith(
+              status: AppStatus.downloading,
               downloadProgress: progress,
-              statusMessage: 'Downloading: ${(progress * 100).toStringAsFixed(0)}%',
-            );
-            notifyListeners();
+              statusMessage: msg,
+            ),
+          )) {
+            _safeNotify();
           }
         },
         onStatusUpdate: (msg) {
           _activeStatusMessage = msg;
-          if (idx != -1) {
-            _apps[idx] = _apps[idx].copyWith(statusMessage: msg);
-            notifyListeners();
+          if (_updateAppById(
+            app.id,
+            (current) => current.copyWith(
+              status: AppStatus.downloading,
+              statusMessage: msg,
+            ),
+          )) {
+            _safeNotify();
           }
         },
       );
 
       // Successfully installed
-      if (idx != -1) {
-        _apps[idx] = _apps[idx].copyWith(
+      _updateAppById(
+        app.id,
+        (current) => current.copyWith(
           status: AppStatus.installed,
           installedVersion: app.latestRelease?.tagName,
           executablePath: exePath,
           downloadProgress: 1.0,
           statusMessage: 'Ready to launch',
-        );
-      }
+        ),
+      );
+    } on DownloadCancelledException {
+      _updateAppById(
+        app.id,
+        (current) => current.copyWith(
+          status: previousStatus,
+          downloadProgress: 0.0,
+          statusMessage: 'Download cancelled',
+        ),
+      );
     } catch (e) {
       _errorMessage = 'Installation of ${app.name} failed: $e';
-      if (idx != -1) {
-        _apps[idx] = _apps[idx].copyWith(
-          status: AppStatus.error,
-          statusMessage: e.toString(),
-        );
-      }
+      _updateAppById(
+        app.id,
+        (current) {
+          // If an existing working installation is still intact on disk, keep it
+          // launchable instead of locking the card into an unlaunchable error state.
+          final hasWorkingInstall = current.installedVersion != null &&
+              LocalAppRegistry.executableExists(current.executablePath);
+          return current.copyWith(
+            status: hasWorkingInstall ? previousStatus : AppStatus.error,
+            downloadProgress: 0.0,
+            statusMessage: e.toString(),
+          );
+        },
+      );
     } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
       _activeDownloadingAppId = null;
       _activeDownloadProgress = 0.0;
       _activeStatusMessage = null;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
   Future<void> launch(SuiteApp app) async {
+    if (app.isRunning || _repository.isAppRunning(app.id)) {
+      return;
+    }
+
     _errorMessage = null;
 
-    final idx = _apps.indexWhere((a) => a.id == app.id);
-    if (idx != -1) {
-      _apps[idx] = _apps[idx].copyWith(isRunning: true);
-      notifyListeners();
+    if (_updateAppById(app.id, (current) => current.copyWith(isRunning: true))) {
+      _safeNotify();
     }
 
     final launchArgs = <String>[
@@ -251,37 +351,31 @@ class LauncherViewModel extends ChangeNotifier {
         app,
         arguments: launchArgs,
         onExited: () {
-          final curIdx = _apps.indexWhere((a) => a.id == app.id);
-          if (curIdx != -1) {
-            _apps[curIdx] = _apps[curIdx].copyWith(isRunning: false);
-            notifyListeners();
+          if (_updateAppById(app.id, (current) => current.copyWith(isRunning: false))) {
+            _safeNotify();
           }
         },
       );
     } catch (e) {
       _errorMessage = 'Failed to launch ${app.name}: $e';
-      if (idx != -1) {
-        _apps[idx] = _apps[idx].copyWith(isRunning: false);
-      }
-      notifyListeners();
+      _updateAppById(app.id, (current) => current.copyWith(isRunning: false));
+      _safeNotify();
     }
   }
 
-  /// Terminates a currently running suite application.
-  void stop(SuiteApp app) {
-    _repository.terminateApp(app.id);
-    final idx = _apps.indexWhere((a) => a.id == app.id);
-    if (idx != -1) {
-      _apps[idx] = _apps[idx].copyWith(isRunning: false);
-      notifyListeners();
+  /// Terminates a currently running suite application and awaits exit.
+  Future<void> stop(SuiteApp app) async {
+    await _repository.terminateApp(app.id);
+    if (_updateAppById(app.id, (current) => current.copyWith(isRunning: false))) {
+      _safeNotify();
     }
   }
 
   /// Uninstalls a locally installed suite application.
-  void uninstall(SuiteApp app) {
+  Future<void> uninstall(SuiteApp app) async {
     _errorMessage = null;
     try {
-      _repository.uninstallApp(app.id);
+      await _repository.uninstallApp(app.id);
       final idx = _apps.indexWhere((a) => a.id == app.id);
       if (idx != -1) {
         final updated = _apps[idx];
@@ -300,11 +394,11 @@ class LauncherViewModel extends ChangeNotifier {
             manualPdfUrl: updated.manualPdfUrl,
           );
         }
-        notifyListeners();
+        _safeNotify();
       }
     } catch (e) {
       _errorMessage = 'Failed to uninstall ${app.name}: $e';
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -317,8 +411,15 @@ class LauncherViewModel extends ChangeNotifier {
       return await _repository.downloadManualBytes(url);
     } catch (e) {
       _errorMessage = 'Failed to download manual for ${app.name}: $e';
-      notifyListeners();
+      _safeNotify();
       return null;
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _activeCancelToken?.cancel();
+    super.dispose();
   }
 }

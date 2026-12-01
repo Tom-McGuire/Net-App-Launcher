@@ -6,10 +6,18 @@ import '../../data/services/device_export_service.dart';
 
 class DeviceManagerViewModel extends ChangeNotifier {
   final DeviceRepository _repository;
+  final Duration searchDebounce;
   StreamSubscription<void>? _changeSub;
+  Timer? _searchDebounceTimer;
+  Timer? _suppressionResetTimer;
+  bool _disposed = false;
+  bool _suppressStreamEvents = false;
+  bool _externalReloadScheduled = false;
 
-  DeviceManagerViewModel({DeviceRepository? repository})
-      : _repository = repository ?? DeviceRepository() {
+  DeviceManagerViewModel({
+    DeviceRepository? repository,
+    this.searchDebounce = const Duration(milliseconds: 250),
+  }) : _repository = repository ?? DeviceRepository() {
     _init();
   }
 
@@ -25,6 +33,7 @@ class DeviceManagerViewModel extends ChangeNotifier {
   bool _sortAscending = false;
   SharedDevice? _selectedDevice;
   String? _feedbackMessage;
+  bool _isFeedbackError = false;
   final Set<String> _selectedMacs = {};
 
   List<SharedDevice> get devices => _devices;
@@ -39,38 +48,88 @@ class DeviceManagerViewModel extends ChangeNotifier {
   bool get sortAscending => _sortAscending;
   SharedDevice? get selectedDevice => _selectedDevice;
   String? get feedbackMessage => _feedbackMessage;
+  bool get isFeedbackError => _isFeedbackError;
   Set<String> get selectedMacs => Set.unmodifiable(_selectedMacs);
   bool get hasSelection => _selectedMacs.isNotEmpty;
   bool isMacSelected(String mac) => _selectedMacs.contains(SharedDevice.normalizeMac(mac));
 
-  Future<void> _init() async {
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      await _repository.init();
-      _changeSub = _repository.onDatabaseChanged.listen((_) {
-        loadDevices();
-      });
-      loadDevices();
-    } finally {
-      _isLoading = false;
+  void _safeNotify() {
+    if (!_disposed) {
       notifyListeners();
     }
   }
 
+  void _setFeedback(String message, {bool isError = false}) {
+    _feedbackMessage = message;
+    _isFeedbackError = isError;
+  }
+
+  /// Runs a repository write while suppressing the redundant self-triggered
+  /// `onDatabaseChanged` stream microtasks so each write causes at most one reload.
+  void _runInternalWrite(void Function() writeOp) {
+    _suppressStreamEvents = true;
+    _suppressionResetTimer?.cancel();
+    try {
+      writeOp();
+    } finally {
+      _suppressionResetTimer = Timer(Duration.zero, () {
+        _suppressStreamEvents = false;
+      });
+    }
+  }
+
+  void _onExternalDatabaseChanged() {
+    if (_disposed || _suppressStreamEvents) return;
+    if (_externalReloadScheduled) return;
+    _externalReloadScheduled = true;
+    scheduleMicrotask(() {
+      _externalReloadScheduled = false;
+      if (!_disposed) {
+        loadDevices();
+      }
+    });
+  }
+
+  Future<void> _init() async {
+    _isLoading = true;
+    _safeNotify();
+
+    try {
+      await _repository.init();
+      if (_disposed) return;
+
+      _changeSub = _repository.onDatabaseChanged.listen((_) {
+        _onExternalDatabaseChanged();
+      });
+      loadDevices();
+    } catch (e) {
+      if (_disposed) return;
+      _setFeedback('Failed to initialize device database: $e', isError: true);
+    } finally {
+      if (!_disposed) {
+        _isLoading = false;
+        _safeNotify();
+      }
+    }
+  }
+
   void loadDevices() {
-    _customCategories = _repository.getCustomCategories();
-    _categories = _repository.getUnifiedCategories();
-    _devices = _repository.getAllDevices(
-      query: _searchQuery,
-      deviceType: _selectedCategory,
-      hideDefaultNamed: _hideDefaultNamed,
-      sortBy: _sortBy,
-      ascending: _sortAscending,
-    );
-    _totalCount = _repository.getDeviceCount();
-    notifyListeners();
+    if (_disposed) return;
+    try {
+      _customCategories = _repository.getCustomCategories();
+      _categories = _repository.getUnifiedCategories();
+      _devices = _repository.getAllDevices(
+        query: _searchQuery,
+        deviceType: _selectedCategory,
+        hideDefaultNamed: _hideDefaultNamed,
+        sortBy: _sortBy,
+        ascending: _sortAscending,
+      );
+      _totalCount = _repository.getDeviceCount();
+    } catch (e) {
+      _setFeedback('Database read failed: $e', isError: true);
+    }
+    _safeNotify();
   }
 
   /// Resolves any device category key into a [UnifiedDeviceCategory] with icon and label.
@@ -78,9 +137,19 @@ class DeviceManagerViewModel extends ChangeNotifier {
     return UnifiedDeviceCategory.resolve(key, customCategories: _customCategories);
   }
 
-  void setSearchQuery(String query) {
+  void setSearchQuery(String query, {bool immediate = false}) {
     _searchQuery = query;
-    loadDevices();
+    _searchDebounceTimer?.cancel();
+    if (immediate || searchDebounce <= Duration.zero) {
+      loadDevices();
+      return;
+    }
+    _safeNotify();
+    _searchDebounceTimer = Timer(searchDebounce, () {
+      if (!_disposed) {
+        loadDevices();
+      }
+    });
   }
 
   void setSelectedCategory(String category) {
@@ -111,7 +180,7 @@ class DeviceManagerViewModel extends ChangeNotifier {
 
   void selectDevice(SharedDevice? device) {
     _selectedDevice = device;
-    notifyListeners();
+    _safeNotify();
   }
 
   /// Updates only the friendly name of a device identified by its MAC address.
@@ -119,12 +188,16 @@ class DeviceManagerViewModel extends ChangeNotifier {
   void updateDeviceName(String mac, String newName) {
     if (newName.trim().isEmpty) return;
 
-    _repository.updateDeviceName(mac, newName);
-    _feedbackMessage = 'Updated name for $mac';
-    loadDevices();
-
-    if (_selectedDevice?.macAddress == SharedDevice.normalizeMac(mac)) {
-      _selectedDevice = _repository.getDeviceByMac(mac);
+    try {
+      _runInternalWrite(() => _repository.updateDeviceName(mac, newName));
+      _setFeedback('Updated name for $mac');
+      if (_selectedDevice?.macAddress == SharedDevice.normalizeMac(mac)) {
+        _selectedDevice = _repository.getDeviceByMac(mac);
+      }
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to update name for $mac: $e', isError: true);
+      _safeNotify();
     }
   }
 
@@ -136,18 +209,24 @@ class DeviceManagerViewModel extends ChangeNotifier {
     String? vendor,
     String? notes,
   }) {
-    _repository.updateDeviceDetails(
-      mac,
-      name: name,
-      deviceType: category,
-      vendor: vendor,
-      notes: notes,
-    );
-    _feedbackMessage = 'Updated details for $mac';
-    loadDevices();
-
-    if (_selectedDevice?.macAddress == SharedDevice.normalizeMac(mac)) {
-      _selectedDevice = _repository.getDeviceByMac(mac);
+    try {
+      _runInternalWrite(
+        () => _repository.updateDeviceDetails(
+          mac,
+          name: name,
+          deviceType: category,
+          vendor: vendor,
+          notes: notes,
+        ),
+      );
+      _setFeedback('Updated details for $mac');
+      if (_selectedDevice?.macAddress == SharedDevice.normalizeMac(mac)) {
+        _selectedDevice = _repository.getDeviceByMac(mac);
+      }
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to update details for $mac: $e', isError: true);
+      _safeNotify();
     }
   }
 
@@ -173,19 +252,29 @@ class DeviceManagerViewModel extends ChangeNotifier {
       createdAt: now,
       updatedAt: now,
     );
-    _repository.upsertCustomCategory(cat);
-    _feedbackMessage = 'Created category "${label.trim()}"';
-    loadDevices();
+    try {
+      _runInternalWrite(() => _repository.upsertCustomCategory(cat));
+      _setFeedback('Created category "${label.trim()}"');
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to create category: $e', isError: true);
+      _safeNotify();
+    }
   }
 
   /// Deletes a custom category by id and moves its devices to 'other'.
   void deleteCustomCategory(String id) {
-    _repository.deleteCustomCategory(id);
-    _feedbackMessage = 'Deleted category $id';
-    if (_selectedCategory == id) {
-      _selectedCategory = 'all';
+    try {
+      _runInternalWrite(() => _repository.deleteCustomCategory(id));
+      _setFeedback('Deleted category $id');
+      if (_selectedCategory == id) {
+        _selectedCategory = 'all';
+      }
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to delete category $id: $e', isError: true);
+      _safeNotify();
     }
-    loadDevices();
   }
 
   /// Adds or updates a device record.
@@ -197,8 +286,8 @@ class DeviceManagerViewModel extends ChangeNotifier {
     String? notes,
   }) {
     if (!SharedDevice.isValidMac(rawMac)) {
-      _feedbackMessage = 'Invalid MAC address format';
-      notifyListeners();
+      _setFeedback('Invalid MAC address format', isError: true);
+      _safeNotify();
       return;
     }
 
@@ -223,9 +312,14 @@ class DeviceManagerViewModel extends ChangeNotifier {
       updatedAt: now,
     );
 
-    _repository.upsertDevice(device);
-    _feedbackMessage = 'Device $normalizedMac added';
-    loadDevices();
+    try {
+      _runInternalWrite(() => _repository.upsertDevice(device));
+      _setFeedback('Device $normalizedMac added');
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to add device $normalizedMac: $e', isError: true);
+      _safeNotify();
+    }
   }
 
   void toggleSelect(String mac) {
@@ -235,58 +329,69 @@ class DeviceManagerViewModel extends ChangeNotifier {
     } else {
       _selectedMacs.add(normalized);
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   void selectAll(List<SharedDevice> visibleDevices) {
     for (final d in visibleDevices) {
       _selectedMacs.add(SharedDevice.normalizeMac(d.macAddress));
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   void clearSelection() {
     _selectedMacs.clear();
-    notifyListeners();
+    _safeNotify();
   }
 
   void deleteSelectedDevices() {
     if (_selectedMacs.isEmpty) return;
-    final count = _selectedMacs.length;
-    _repository.deleteDevices(_selectedMacs);
-    if (_selectedDevice != null && _selectedMacs.contains(_selectedDevice!.macAddress)) {
-      _selectedDevice = null;
+    final macsToDelete = List<String>.of(_selectedMacs);
+    final count = macsToDelete.length;
+    try {
+      _runInternalWrite(() => _repository.deleteDevices(macsToDelete));
+      if (_selectedDevice != null && _selectedMacs.contains(_selectedDevice!.macAddress)) {
+        _selectedDevice = null;
+      }
+      _selectedMacs.clear();
+      _setFeedback(count == 1 ? 'Deleted 1 device' : 'Deleted $count devices');
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to delete selected devices: $e', isError: true);
+      loadDevices();
     }
-    _selectedMacs.clear();
-    _feedbackMessage = count == 1 ? 'Deleted 1 device' : 'Deleted $count devices';
-    loadDevices();
   }
 
   void deleteDevice(String mac) {
     final normalized = SharedDevice.normalizeMac(mac);
-    _repository.deleteDevice(mac);
-    _selectedMacs.remove(normalized);
-    if (_selectedDevice?.macAddress == normalized) {
-      _selectedDevice = null;
+    try {
+      _runInternalWrite(() => _repository.deleteDevice(mac));
+      _selectedMacs.remove(normalized);
+      if (_selectedDevice?.macAddress == normalized) {
+        _selectedDevice = null;
+      }
+      _setFeedback('Deleted device $mac');
+      loadDevices();
+    } catch (e) {
+      _setFeedback('Failed to delete device $mac: $e', isError: true);
+      _safeNotify();
     }
-    _feedbackMessage = 'Deleted device $mac';
-    loadDevices();
   }
 
   void importFromCsv(String csvContent) {
     try {
       final list = DeviceExportService.importFromCsv(csvContent);
       if (list.isNotEmpty) {
-        _repository.importDevices(list);
-        _feedbackMessage = 'Successfully imported ${list.length} devices from CSV';
+        _runInternalWrite(() => _repository.importDevices(list));
+        _setFeedback('Successfully imported ${list.length} devices from CSV');
         loadDevices();
       } else {
-        _feedbackMessage = 'No valid device records found in CSV';
-        notifyListeners();
+        _setFeedback('No valid device records found in CSV');
+        _safeNotify();
       }
     } catch (e) {
-      _feedbackMessage = 'Failed to parse CSV: $e';
-      notifyListeners();
+      _setFeedback('Failed to parse CSV: $e', isError: true);
+      _safeNotify();
     }
   }
 
@@ -294,22 +399,22 @@ class DeviceManagerViewModel extends ChangeNotifier {
     try {
       final list = DeviceExportService.importFromJson(jsonContent);
       if (list.isNotEmpty) {
-        _repository.importDevices(list);
-        _feedbackMessage = 'Successfully imported ${list.length} devices from JSON';
+        _runInternalWrite(() => _repository.importDevices(list));
+        _setFeedback('Successfully imported ${list.length} devices from JSON');
         loadDevices();
       } else {
-        _feedbackMessage = 'No valid device records found in JSON';
-        notifyListeners();
+        _setFeedback('No valid device records found in JSON');
+        _safeNotify();
       }
     } catch (e) {
-      _feedbackMessage = 'Failed to parse JSON: $e';
-      notifyListeners();
+      _setFeedback('Failed to parse JSON: $e', isError: true);
+      _safeNotify();
     }
   }
 
-  void setFeedbackMessage(String message) {
-    _feedbackMessage = message;
-    notifyListeners();
+  void setFeedbackMessage(String message, {bool isError = false}) {
+    _setFeedback(message, isError: isError);
+    _safeNotify();
   }
 
   String exportCsv() => _repository.exportToCsv();
@@ -317,11 +422,15 @@ class DeviceManagerViewModel extends ChangeNotifier {
 
   void clearFeedback() {
     _feedbackMessage = null;
-    notifyListeners();
+    _isFeedbackError = false;
+    _safeNotify();
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _searchDebounceTimer?.cancel();
+    _suppressionResetTimer?.cancel();
     _changeSub?.cancel();
     super.dispose();
   }

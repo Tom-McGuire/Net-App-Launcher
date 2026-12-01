@@ -264,17 +264,19 @@ class AppCardItem extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: app.isRunning ? AppTheme.warning : AppTheme.success,
                       foregroundColor: AppTheme.onFilled,
+                      disabledBackgroundColor: AppTheme.warning.withValues(alpha: 0.25),
+                      disabledForegroundColor: AppTheme.warning,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     ),
                     icon: Icon(
-                      app.isRunning ? Icons.restart_alt : Icons.play_arrow,
+                      app.isRunning ? Icons.play_circle_filled : Icons.play_arrow,
                       size: 15,
                     ),
                     label: Text(
                       app.isRunning ? 'Running' : 'Launch',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
-                    onPressed: onLaunch,
+                    onPressed: app.isRunning ? null : onLaunch,
                   )
                 else if (!isDownloading && release != null)
                   FilledButton.icon(

@@ -110,25 +110,60 @@ class ReleaseInfo {
 
   /// Finds the binary asset archive matching the current desktop operating system.
   ReleaseAsset? findAssetForCurrentPlatform() {
-    if (Platform.isWindows) {
+    return findAssetForPlatform(
+      isWindows: Platform.isWindows,
+      isMacOS: Platform.isMacOS,
+      isLinux: Platform.isLinux,
+    );
+  }
+
+  static final RegExp _windowsFallbackTokenRegex = RegExp(
+    r'(^|[_\-\.])(win|win32|win64|x64|amd64|x86_64)([_\-\.]|$)',
+  );
+
+  /// Finds the binary asset archive matching the specified desktop OS flags.
+  ReleaseAsset? findAssetForPlatform({
+    required bool isWindows,
+    required bool isMacOS,
+    required bool isLinux,
+  }) {
+    if (isWindows) {
       // Matches e.g. "ARP-Scout_windows_x64.zip" or any "*windows*.zip"
       return assets.cast<ReleaseAsset?>().firstWhere(
-            (a) => a!.name.toLowerCase().contains('windows') && a.name.toLowerCase().endsWith('.zip'),
+            (a) =>
+                a!.name.toLowerCase().contains('windows') &&
+                a.name.toLowerCase().endsWith('.zip'),
             orElse: () => assets.cast<ReleaseAsset?>().firstWhere(
-              (a) => a!.name.toLowerCase().endsWith('.zip') && !a.name.toLowerCase().contains('macos') && !a.name.toLowerCase().contains('linux'),
+              (a) {
+                final lower = a!.name.toLowerCase();
+                if (!lower.endsWith('.zip')) return false;
+                if (lower.contains('macos') ||
+                    lower.contains('darwin') ||
+                    lower.contains('linux') ||
+                    lower.contains('docs') ||
+                    lower.contains('source') ||
+                    lower.contains('src')) {
+                  return false;
+                }
+                final stem = lower.substring(0, lower.length - 4);
+                return _windowsFallbackTokenRegex.hasMatch(stem);
+              },
               orElse: () => null,
             ),
           );
-    } else if (Platform.isMacOS) {
+    } else if (isMacOS) {
       return assets.cast<ReleaseAsset?>().firstWhere(
-            (a) => a!.name.toLowerCase().contains('macos') && a.name.toLowerCase().endsWith('.zip'),
+            (a) =>
+                a!.name.toLowerCase().contains('macos') &&
+                a.name.toLowerCase().endsWith('.zip'),
             orElse: () => null,
           );
-    } else if (Platform.isLinux) {
+    } else if (isLinux) {
       return assets.cast<ReleaseAsset?>().firstWhere(
             (a) =>
                 a!.name.toLowerCase().contains('linux') &&
-                (a.name.toLowerCase().endsWith('.tar.gz') || a.name.toLowerCase().endsWith('.zip')),
+                (a.name.toLowerCase().endsWith('.tar.gz') ||
+                    a.name.toLowerCase().endsWith('.zip')),
             orElse: () => null,
           );
     }

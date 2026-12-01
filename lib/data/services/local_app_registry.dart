@@ -107,46 +107,70 @@ class LocalAppRegistry {
     }
   }
 
+  /// Writes [registry] to disk atomically using a temporary file and rename
+  /// so a mid-write crash cannot corrupt `installed_apps.json`.
+  void _writeRegistryAtomically(Map<String, InstalledAppRecord> registry) {
+    final dir = Directory(_baseDir);
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+
+    final data = <String, dynamic>{
+      for (final e in registry.entries) e.key: e.value.toJson(),
+    };
+    final encoded = const JsonEncoder.withIndent('  ').convert(data);
+    final tmpFile = File('$registryFilePath.tmp');
+    tmpFile.writeAsStringSync(encoded, flush: true);
+    tmpFile.renameSync(registryFilePath);
+  }
+
+  /// Deletes [dir] recursively, retrying on transient [FileSystemException]s
+  /// (e.g. brief Windows file locks while a process finishes exiting).
+  static Future<void> deleteDirectoryWithRetry(
+    Directory dir, {
+    int maxAttempts = 5,
+    Duration initialDelay = const Duration(milliseconds: 150),
+  }) async {
+    if (!dir.existsSync()) return;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        if (!dir.existsSync()) return;
+        dir.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (!dir.existsSync()) return;
+        if (attempt == maxAttempts) rethrow;
+        await Future<void>.delayed(initialDelay * attempt);
+      }
+    }
+  }
+
   /// Saves or updates an installed application record.
   void recordInstallation(InstalledAppRecord record) {
     final registry = loadRegistry();
     registry[record.appId] = record;
-
-    final dir = Directory(_baseDir);
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-
-    final data = <String, dynamic>{
-      for (final e in registry.entries) e.key: e.value.toJson(),
-    };
-
-    File(registryFilePath).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
+    _writeRegistryAtomically(registry);
   }
 
   /// Removes an app record and optionally deletes its directory from disk.
-  void removeInstallation(String appId, {bool deleteFiles = true}) {
-    final registry = loadRegistry();
-    registry.remove(appId);
-
-    final dir = Directory(_baseDir);
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-
-    final data = <String, dynamic>{
-      for (final e in registry.entries) e.key: e.value.toJson(),
-    };
-
-    File(registryFilePath).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
-
+  ///
+  /// When [deleteFiles] is true, the directory is removed *before* updating the
+  /// registry so a failed deletion never leaves untracked files on disk.
+  Future<void> removeInstallation(
+    String appId, {
+    bool deleteFiles = true,
+    Future<void> Function(Directory dir)? deleteDirectoryFn,
+  }) async {
     if (deleteFiles) {
       final appDir = Directory(getAppInstallPath(appId));
       if (appDir.existsSync()) {
-        try {
-          appDir.deleteSync(recursive: true);
-        } catch (_) {}
+        await (deleteDirectoryFn ?? deleteDirectoryWithRetry)(appDir);
       }
+    }
+
+    final registry = loadRegistry();
+    if (registry.remove(appId) != null || File(registryFilePath).existsSync()) {
+      _writeRegistryAtomically(registry);
     }
   }
 

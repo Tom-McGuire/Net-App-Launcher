@@ -14,16 +14,20 @@ A centralized desktop hub built in Flutter for managing, downloading, launching,
 
 2. **One-Click Download & Launch**:
    - Downloads platform binaries matching OS (`*_windows_x64.zip`, `*_macos.zip`, `*_linux_x64.tar.gz`).
-   - Automatically unzips into `%LOCALAPPDATA%\NetworkSuite\apps\<app_id>\`.
-   - Tracks installed versions in `%LOCALAPPDATA%\NetworkSuite\installed_apps.json`.
-   - Launches apps in detached mode via `Process.start`.
+   - Verifies download size and SHA-256 checksums, extracts into a staging folder, and atomically swaps installations so failed updates never break working apps.
+   - Stores installed applications under `<data_dir>/apps/<app_id>/` and tracks installed versions in `<data_dir>/installed_apps.json`:
+     - **Windows:** `%LOCALAPPDATA%\NetworkSuite`
+     - **macOS:** `~/Library/Application Support/NetworkSuite`
+     - **Linux:** `$XDG_DATA_HOME/NetworkSuite` (or `~/.local/share/NetworkSuite` when `XDG_DATA_HOME` is unset)
+   - Supports **Scout suite rebrand & legacy compatibility**: automatically falls back to legacy repository names (`Packet-Inspector`, `Net-Services`, `Syslog-Server`, `Net-Bench`, `IGMP-Tester`), detects legacy local installations and executables, and cleans up legacy directories on upgrade or uninstall.
+   - Launches and tracks apps via `Process.start` with duplicate-instance protection and clean termination before updates or uninstalls.
 
 3. **External Dependency Diagnostics**:
-   - Checks host machine for external CLI binaries (e.g., `tshark` for TShark-Interface, `iperf3` for Net-Bench).
-   - Displays status badges and winget remediation commands.
+   - Checks host machine for external CLI binaries (e.g., `tshark` for TShark Interface, `iperf3` for Bench Scout).
+   - Displays status badges and platform install commands.
 
 4. **Shared Device Identity Manager**:
-   - Connected directly to `%LOCALAPPDATA%\NetworkSuite\shared_devices.db` (SQLite in WAL mode).
+   - Connected directly to `<data_dir>/shared_devices.db` (SQLite in WAL mode, using the platform data directory paths above).
    - Permanent hardware identity keyed strictly by **MAC address**.
    - No volatile IP addresses stored (guaranteeing integrity across subnet changes and DHCP migrations).
    - Allows renaming devices at any point, with updates instantly reflected across all suite applications.
@@ -53,7 +57,7 @@ net-app-launcher/
 
 ## Standalone Resilience
 
-Each application in the suite uses the shared library `network_suite_shared` located at `C:\Users\tommc\Projects\network_suite_shared`.
+Each application in the suite uses the shared library `network_suite_shared` (`https://github.com/Tom-McGuire/network-suite-shared`).
 Even if this Launcher application is never installed or opened, any suite application can create, read, and write to `shared_devices.db` on its own.
 
 ---

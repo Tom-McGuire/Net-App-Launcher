@@ -66,95 +66,93 @@ class DeviceExportService {
   }
 
   /// Parses CSV content into a list of [SharedDevice] records.
+  ///
+  /// Throws a [FormatException] (or decoder exception) if [csvContent] cannot be parsed.
   static List<SharedDevice> importFromCsv(String csvContent) {
-    try {
-      final rows = Csv().decode(csvContent);
-      if (rows.length <= 1) return [];
+    if (csvContent.trim().isEmpty) return [];
 
-      final header = rows.first.map((e) => e.toString().trim().toLowerCase()).toList();
-      final macIdx = header.indexOf('mac address');
-      final nameIdx = header.indexOf('device name');
-      final vendorIdx = header.indexOf('vendor');
-      final typeIdx = header.indexOf('category');
-      final notesIdx = header.indexOf('notes');
+    final rows = Csv().decode(csvContent);
+    if (rows.length <= 1) return [];
 
-      final devices = <SharedDevice>[];
-      final now = DateTime.now();
+    final header = rows.first.map((e) => e.toString().trim().toLowerCase()).toList();
+    final macIdx = header.indexOf('mac address');
+    final nameIdx = header.indexOf('device name');
+    final vendorIdx = header.indexOf('vendor');
+    final typeIdx = header.indexOf('category');
+    final notesIdx = header.indexOf('notes');
 
-      for (var i = 1; i < rows.length; i++) {
-        final row = rows[i];
-        if (row.isEmpty) continue;
+    final devices = <SharedDevice>[];
+    final now = DateTime.now();
 
-        final rawMac = unsanitizeCsvCell(
-          macIdx != -1 && macIdx < row.length ? row[macIdx].toString() : row[0].toString(),
-        );
-        final name = unsanitizeCsvCell(
-          nameIdx != -1 && nameIdx < row.length
-              ? row[nameIdx].toString()
-              : (row.length > 1 ? row[1].toString() : 'Imported Device'),
-        );
+    for (var i = 1; i < rows.length; i++) {
+      final row = rows[i];
+      if (row.isEmpty) continue;
 
-        if (!SharedDevice.isValidMac(rawMac)) continue;
+      final rawMac = unsanitizeCsvCell(
+        macIdx != -1 && macIdx < row.length ? row[macIdx].toString() : row[0].toString(),
+      );
+      final name = unsanitizeCsvCell(
+        nameIdx != -1 && nameIdx < row.length
+            ? row[nameIdx].toString()
+            : (row.length > 1 ? row[1].toString() : 'Imported Device'),
+      );
 
-        final vendor = vendorIdx != -1 && vendorIdx < row.length
-            ? unsanitizeCsvCell(row[vendorIdx].toString())
-            : null;
-        final type = typeIdx != -1 && typeIdx < row.length
-            ? unsanitizeCsvCell(row[typeIdx].toString())
-            : null;
-        final notes = notesIdx != -1 && notesIdx < row.length
-            ? unsanitizeCsvCell(row[notesIdx].toString())
-            : null;
+      if (!SharedDevice.isValidMac(rawMac)) continue;
 
-        devices.add(
-          SharedDevice(
-            macAddress: SharedDevice.normalizeMac(rawMac),
-            name: name.trim().isNotEmpty ? name.trim() : 'Imported Device',
-            vendor: vendor?.trim().isNotEmpty == true ? vendor!.trim() : OuiLookup.lookupVendor(rawMac),
-            deviceType: type?.trim().isNotEmpty == true ? type!.trim() : 'other',
-            notes: notes?.trim(),
-            sourceApp: 'csv_import',
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
-      }
+      final vendor = vendorIdx != -1 && vendorIdx < row.length
+          ? unsanitizeCsvCell(row[vendorIdx].toString())
+          : null;
+      final type = typeIdx != -1 && typeIdx < row.length
+          ? unsanitizeCsvCell(row[typeIdx].toString())
+          : null;
+      final notes = notesIdx != -1 && notesIdx < row.length
+          ? unsanitizeCsvCell(row[notesIdx].toString())
+          : null;
 
-      return devices;
-    } catch (_) {
-      return [];
+      devices.add(
+        SharedDevice(
+          macAddress: SharedDevice.normalizeMac(rawMac),
+          name: name.trim().isNotEmpty ? name.trim() : 'Imported Device',
+          vendor: vendor?.trim().isNotEmpty == true ? vendor!.trim() : OuiLookup.lookupVendor(rawMac),
+          deviceType: type?.trim().isNotEmpty == true ? type!.trim() : 'other',
+          notes: notes?.trim(),
+          sourceApp: 'csv_import',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
     }
+
+    return devices;
   }
 
   /// Parses JSON content into a list of [SharedDevice] records.
+  ///
+  /// Throws a [FormatException] if [jsonContent] is malformed or not a JSON array.
   static List<SharedDevice> importFromJson(String jsonContent) {
-    try {
-      final dynamic data = jsonDecode(jsonContent);
-      final now = DateTime.now();
-
-      if (data is List) {
-        return data
-            .whereType<Map<String, dynamic>>()
-            .map((m) {
-              final rawMac = m['mac_address']?.toString() ?? '';
-              if (!SharedDevice.isValidMac(rawMac)) return null;
-              return SharedDevice(
-                macAddress: SharedDevice.normalizeMac(rawMac),
-                name: (m['name']?.toString() ?? 'Imported Device').trim(),
-                vendor: m['vendor']?.toString(),
-                deviceType: m['device_type']?.toString(),
-                notes: m['notes']?.toString(),
-                sourceApp: (m['source_app']?.toString() ?? 'json_import'),
-                createdAt: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) ?? now : now,
-                updatedAt: m['updated_at'] != null ? DateTime.tryParse(m['updated_at'].toString()) ?? now : now,
-              );
-            })
-            .whereType<SharedDevice>()
-            .toList();
-      }
-      return [];
-    } catch (_) {
-      return [];
+    final dynamic data = jsonDecode(jsonContent);
+    if (data is! List) {
+      throw const FormatException('Expected a JSON array of device records.');
     }
+
+    final now = DateTime.now();
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map((m) {
+          final rawMac = m['mac_address']?.toString() ?? '';
+          if (!SharedDevice.isValidMac(rawMac)) return null;
+          return SharedDevice(
+            macAddress: SharedDevice.normalizeMac(rawMac),
+            name: (m['name']?.toString() ?? 'Imported Device').trim(),
+            vendor: m['vendor']?.toString(),
+            deviceType: m['device_type']?.toString(),
+            notes: m['notes']?.toString(),
+            sourceApp: (m['source_app']?.toString() ?? 'json_import'),
+            createdAt: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) ?? now : now,
+            updatedAt: m['updated_at'] != null ? DateTime.tryParse(m['updated_at'].toString()) ?? now : now,
+          );
+        })
+        .whereType<SharedDevice>()
+        .toList();
   }
 }

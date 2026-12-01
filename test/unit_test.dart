@@ -15,6 +15,7 @@ import 'package:net_app_launcher/data/services/app_runner_service.dart';
 import 'package:net_app_launcher/data/services/dependency_service.dart';
 import 'package:net_app_launcher/data/services/device_export_service.dart';
 import 'package:net_app_launcher/data/services/github_service.dart';
+import 'package:net_app_launcher/data/services/launcher_self_update_service.dart';
 import 'package:net_app_launcher/data/services/local_app_registry.dart';
 import 'package:net_app_launcher/domain/models/dependency_info.dart';
 import 'package:net_app_launcher/domain/models/network_adapter_option.dart';
@@ -594,7 +595,7 @@ void main() {
       } catch (_) {}
     });
 
-    test('records and retrieves app installations', () {
+    test('records and retrieves app installations', () async {
       final record = InstalledAppRecord(
         appId: 'arp-scout',
         version: 'v1.0.0',
@@ -609,7 +610,7 @@ void main() {
       expect(loaded.containsKey('arp-scout'), isTrue);
       expect(loaded['arp-scout']!.version, 'v1.0.0');
 
-      registry.removeInstallation('arp-scout', deleteFiles: false);
+      await registry.removeInstallation('arp-scout', deleteFiles: false);
       final afterRemove = registry.loadRegistry();
       expect(afterRemove.containsKey('arp-scout'), isFalse);
     });
@@ -708,9 +709,15 @@ void main() {
       expect(imported.first.deviceType, 'iot');
     });
 
-    test('handles malformed JSON gracefully without throwing', () {
-      final imported = DeviceExportService.importFromJson('{not valid json');
-      expect(imported, isEmpty);
+    test('throws FormatException on malformed or non-array JSON', () {
+      expect(
+        () => DeviceExportService.importFromJson('{not valid json'),
+        throwsFormatException,
+      );
+      expect(
+        () => DeviceExportService.importFromJson('{"not": "a list"}'),
+        throwsFormatException,
+      );
     });
 
     test('accurately identifies custom vs default MAC label names', () {
@@ -1016,7 +1023,7 @@ void main() {
       expect(found, binFile.path);
     });
 
-    test('manages installation records, paths, and deletion', () {
+    test('manages installation records, paths, and deletion', () async {
       final registry = LocalAppRegistry(customBaseDir: tempDir.path);
 
       expect(registry.loadRegistry().containsKey('sample-app'), isFalse);
@@ -1044,7 +1051,7 @@ void main() {
       expect(records['sample-app']?.version, 'v2.1.0');
 
       // Remove installation keeping files
-      registry.removeInstallation('sample-app', deleteFiles: false);
+      await registry.removeInstallation('sample-app', deleteFiles: false);
       expect(registry.loadRegistry().containsKey('sample-app'), isFalse);
       expect(appDir.existsSync(), isTrue);
 
@@ -1056,7 +1063,7 @@ void main() {
         executablePath: binPath,
         installedAt: DateTime.now(),
       ));
-      registry.removeInstallation('sample-app', deleteFiles: true);
+      await registry.removeInstallation('sample-app', deleteFiles: true);
       expect(appDir.existsSync(), isFalse);
     });
   });
@@ -1072,7 +1079,7 @@ void main() {
       );
 
       // terminateApp does not throw on unknown appId
-      runner.terminateApp('non-existent');
+      await runner.terminateApp('non-existent');
     });
   });
 
@@ -1487,7 +1494,7 @@ void main() {
       expect(packetScout.executablePath, legacyExe.path);
       expect(packetScout.status, AppStatus.updateAvailable);
 
-      repo.uninstallApp('packet-scout');
+      await repo.uninstallApp('packet-scout');
       expect(registry.loadRegistry().containsKey('packet-inspector'), isFalse);
       expect(legacyDir.existsSync(), isFalse);
     });
@@ -1606,7 +1613,7 @@ void main() {
         executablePath: '/dummy/bin',
       );
 
-      vm.uninstall(installedApp);
+      await vm.uninstall(installedApp);
       final resetApp = vm.apps.firstWhere((a) => a.id == installedApp.id);
       expect(resetApp.status, AppStatus.notInstalled);
       expect(resetApp.executablePath, isNull);
@@ -1759,7 +1766,11 @@ void main() {
     test('handles sorting, search filtering, device selection, and import/export', () async {
       final db = SharedDeviceDatabase(customDb: sqlite3.openInMemory());
       final repo = DeviceRepository(database: db);
-      final vm = DeviceManagerViewModel(repository: repo);
+      final vm = DeviceManagerViewModel(
+        repository: repo,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(vm.dispose);
 
       // Wait briefly for init to settle
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1897,6 +1908,685 @@ void main() {
       // Delete when selection is empty does nothing
       vm.deleteSelectedDevices();
       expect(vm.devices.length, 1);
+      vm.dispose();
+    });
+
+    test('debounces search queries and suppresses duplicate reloads on writes (M4)', () async {
+      final db = SharedDeviceDatabase(customDb: sqlite3.openInMemory());
+      final repo = DeviceRepository(database: db);
+      final vm = DeviceManagerViewModel(
+        repository: repo,
+        searchDebounce: const Duration(milliseconds: 60),
+      );
+      addTearDown(() {
+        vm.dispose();
+        db.close();
+      });
+
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      var notifications = 0;
+      vm.addListener(() => notifications++);
+
+      vm.addDevice(rawMac: '11:22:33:44:55:66', name: 'Core Switch');
+      vm.addDevice(rawMac: 'AA:BB:CC:DD:EE:FF', name: 'Lab Printer');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Exactly 1 notification per addDevice (no duplicate reload from onDatabaseChanged)
+      expect(notifications, 2);
+
+      // Batch delete fires 1 notification, not N+1
+      notifications = 0;
+      vm.selectAll(vm.devices);
+      notifications = 0;
+      vm.deleteSelectedDevices();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(notifications, 1);
+      expect(vm.devices, isEmpty);
+
+      // Re-add and verify search debounce
+      vm.addDevice(rawMac: '11:22:33:44:55:66', name: 'Core Switch');
+      vm.addDevice(rawMac: 'AA:BB:CC:DD:EE:FF', name: 'Lab Printer');
+      vm.setSearchQuery('Core');
+      // Still 2 immediately before debounce fires
+      expect(vm.devices.length, 2);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(vm.devices.length, 1);
+      expect(vm.devices.first.name, 'Core Switch');
+    });
+
+    test('disposing DeviceManagerViewModel before init completes does not throw (M5)', () async {
+      final completer = Completer<void>();
+      final repo = _DelayedInitDeviceRepository(completer.future);
+      final vm = DeviceManagerViewModel(repository: repo);
+
+      // Dispose before repository.init() resolves
+      vm.dispose();
+      completer.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // No unhandled error or "used after being disposed" assertion
+    });
+
+    test('surfaces malformed JSON parse error in VM feedback (L6)', () async {
+      final db = SharedDeviceDatabase(customDb: sqlite3.openInMemory());
+      final repo = DeviceRepository(database: db);
+      final vm = DeviceManagerViewModel(repository: repo);
+      addTearDown(() {
+        vm.dispose();
+        db.close();
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      vm.importFromJson('{broken json');
+      expect(vm.feedbackMessage, contains('Failed to parse JSON'));
+      expect(vm.isFeedbackError, isTrue);
     });
   });
+
+  group('Code Review Hardening Tests (H1-H5, M1-M6, L3-L5)', () {
+    late Directory tempDir;
+    late LocalAppRegistry registry;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('review_hardening_');
+      registry = LocalAppRegistry(customBaseDir: tempDir.path);
+    });
+
+    tearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    test('H1: failed extraction during update preserves existing working install and registry', () async {
+      // 1. Seed existing working v1.0.0 installation
+      final existingDir = Directory(registry.getAppInstallPath('arp-scout'))
+        ..createSync(recursive: true);
+      final binName = Platform.isWindows ? 'arp_scout.exe' : 'arp_scout';
+      final existingExe = File(p.join(existingDir.path, binName))
+        ..writeAsStringSync('working-v1-binary');
+
+      registry.recordInstallation(
+        InstalledAppRecord(
+          appId: 'arp-scout',
+          version: 'v1.0.0',
+          installPath: existingDir.path,
+          executablePath: existingExe.path,
+          installedAt: DateTime(2026, 11, 1),
+        ),
+      );
+
+      // 2. Serve a corrupt archive (not a valid zip) for v2.0.0
+      final corruptBytes = utf8.encode('not-a-valid-zip-archive');
+      final corruptDigest = 'sha256:${sha256.convert(corruptBytes)}';
+      final assetName = Platform.isWindows
+          ? 'ARP-Scout_windows_x64.zip'
+          : Platform.isMacOS
+              ? 'ARP-Scout_macos.zip'
+              : 'ARP-Scout_linux_x64.zip';
+
+      final fakeClient = FakeHttpClient((_) async {
+        return http.StreamedResponse(
+          Stream.value(corruptBytes),
+          200,
+          contentLength: corruptBytes.length,
+        );
+      });
+
+      final installer = AppInstallerService(
+        localRegistry: registry,
+        client: fakeClient,
+      );
+
+      final release = ReleaseInfo(
+        tagName: 'v2.0.0',
+        name: 'v2.0.0',
+        publishedAt: DateTime(2026, 12, 1),
+        body: '',
+        assets: [
+          ReleaseAsset(
+            name: assetName,
+            downloadUrl: 'https://github.com/Tom-McGuire/ARP-Scout/releases/download/v2.0.0/$assetName',
+            sizeBytes: corruptBytes.length,
+            contentType: 'application/zip',
+            digest: corruptDigest,
+          ),
+        ],
+      );
+
+      await expectLater(
+        () => installer.installOrUpdateApp(
+          appId: 'arp-scout',
+          defaultExecutableName: 'arp_scout',
+          release: release,
+          onProgress: (_, _, _) {},
+        ),
+        throwsA(anything),
+      );
+
+      // Existing v1.0.0 binary and registry entry must remain completely intact!
+      expect(existingExe.existsSync(), isTrue);
+      expect(existingExe.readAsStringSync(), 'working-v1-binary');
+      final loaded = registry.loadRegistry();
+      expect(loaded['arp-scout']?.version, 'v1.0.0');
+      expect(loaded['arp-scout']?.executablePath, existingExe.path);
+    });
+
+    test('H1: successful update atomically swaps install directory and updates registry', () async {
+      final existingDir = Directory(registry.getAppInstallPath('arp-scout'))
+        ..createSync(recursive: true);
+      final binName = Platform.isWindows ? 'arp_scout.exe' : 'arp_scout';
+      final existingExe = File(p.join(existingDir.path, binName))
+        ..writeAsStringSync('working-v1-binary');
+      File(p.join(existingDir.path, 'stale_v1_file.txt')).writeAsStringSync('old');
+
+      registry.recordInstallation(
+        InstalledAppRecord(
+          appId: 'arp-scout',
+          version: 'v1.0.0',
+          installPath: existingDir.path,
+          executablePath: existingExe.path,
+          installedAt: DateTime(2026, 11, 1),
+        ),
+      );
+
+      final archive = Archive();
+      final newBinBytes = utf8.encode('#!/bin/sh\necho v2\n');
+      final archiveFile = ArchiveFile(binName, newBinBytes.length, newBinBytes)
+        ..mode = 0x1ed; // 0755
+      archive.addFile(archiveFile);
+      final zipBytes = ZipEncoder().encode(archive);
+      final digest = 'sha256:${sha256.convert(zipBytes)}';
+      final assetName = Platform.isWindows
+          ? 'ARP-Scout_windows_x64.zip'
+          : Platform.isMacOS
+              ? 'ARP-Scout_macos.zip'
+              : 'ARP-Scout_linux_x64.zip';
+
+      final fakeClient = FakeHttpClient((_) async {
+        return http.StreamedResponse(
+          Stream.value(zipBytes),
+          200,
+          contentLength: zipBytes.length,
+        );
+      });
+
+      final installer = AppInstallerService(
+        localRegistry: registry,
+        client: fakeClient,
+      );
+
+      final release = ReleaseInfo(
+        tagName: 'v2.0.0',
+        name: 'v2.0.0',
+        publishedAt: DateTime(2026, 12, 1),
+        body: '',
+        assets: [
+          ReleaseAsset(
+            name: assetName,
+            downloadUrl: 'https://github.com/Tom-McGuire/ARP-Scout/releases/download/v2.0.0/$assetName',
+            sizeBytes: zipBytes.length,
+            contentType: 'application/zip',
+            digest: digest,
+          ),
+        ],
+      );
+
+      final installedExe = await installer.installOrUpdateApp(
+        appId: 'arp-scout',
+        defaultExecutableName: 'arp_scout',
+        release: release,
+        onProgress: (_, _, _) {},
+      );
+
+      expect(File(installedExe).readAsStringSync(), '#!/bin/sh\necho v2\n');
+      expect(File(p.join(existingDir.path, 'stale_v1_file.txt')).existsSync(), isFalse);
+      expect(registry.loadRegistry()['arp-scout']?.version, 'v2.0.0');
+    });
+
+    test('H2: LauncherSelfUpdateService enforces fail-closed digest, size, and host checks', () async {
+      final payload = utf8.encode('fake-installer-binary-content');
+      final goodDigest = 'sha256:${sha256.convert(payload)}';
+      final badDigest =
+          'sha256:0000000000000000000000000000000000000000000000000000000000000000';
+
+      final fakeClient = FakeHttpClient((_) async {
+        return http.StreamedResponse(
+          Stream.value(payload),
+          200,
+          contentLength: payload.length,
+        );
+      });
+
+      final service = LauncherSelfUpdateService(
+        client: fakeClient,
+        tempRootDir: tempDir,
+      );
+
+      // 1. Missing digest fails closed
+      await expectLater(
+        () => service.downloadAndVerifyAsset(
+          asset: ReleaseAsset(
+            name: 'NetworkSuiteLauncher_windows_x64_Setup.exe',
+            downloadUrl: 'https://github.com/Tom-McGuire/Net-App-Launcher/releases/download/v1.0.0/Setup.exe',
+            sizeBytes: payload.length,
+            contentType: 'application/octet-stream',
+            digest: null,
+          ),
+          onProgress: (_, _, _) {},
+        ),
+        throwsA(isA<SecurityException>()),
+      );
+
+      // 2. Digest mismatch fails and cleans up temp folder
+      await expectLater(
+        () => service.downloadAndVerifyAsset(
+          asset: ReleaseAsset(
+            name: 'NetworkSuiteLauncher_windows_x64_Setup.exe',
+            downloadUrl: 'https://github.com/Tom-McGuire/Net-App-Launcher/releases/download/v1.0.0/Setup.exe',
+            sizeBytes: payload.length,
+            contentType: 'application/octet-stream',
+            digest: badDigest,
+          ),
+          onProgress: (_, _, _) {},
+        ),
+        throwsA(isA<SecurityException>()),
+      );
+      expect(
+        tempDir.listSync().whereType<Directory>().where(
+              (d) => p.basename(d.path).startsWith(LauncherSelfUpdateService.tempDirPrefix),
+            ),
+        isEmpty,
+      );
+
+      // 3. Size mismatch fails
+      await expectLater(
+        () => service.downloadAndVerifyAsset(
+          asset: ReleaseAsset(
+            name: 'NetworkSuiteLauncher_windows_x64_Setup.exe',
+            downloadUrl: 'https://github.com/Tom-McGuire/Net-App-Launcher/releases/download/v1.0.0/Setup.exe',
+            sizeBytes: payload.length + 100,
+            contentType: 'application/octet-stream',
+            digest: goodDigest,
+          ),
+          onProgress: (_, _, _) {},
+        ),
+        throwsA(isA<SecurityException>()),
+      );
+
+      // 4. Valid URL, size, and SHA-256 succeeds
+      final verifiedPath = await service.downloadAndVerifyAsset(
+        asset: ReleaseAsset(
+          name: 'NetworkSuiteLauncher_windows_x64_Setup.exe',
+          downloadUrl: 'https://github.com/Tom-McGuire/Net-App-Launcher/releases/download/v1.0.0/Setup.exe',
+          sizeBytes: payload.length,
+          contentType: 'application/octet-stream',
+          digest: goodDigest,
+        ),
+        onProgress: (_, _, _) {},
+      );
+      expect(File(verifiedPath).existsSync(), isTrue);
+      expect(File(verifiedPath).readAsBytesSync(), payload);
+    });
+
+    test('H3: loadApps during installOrUpdate does not throw RangeError or corrupt target app', () async {
+      final chunkGate = Completer<void>();
+      final archive = Archive();
+      final binName = Platform.isWindows ? 'arp_scout.exe' : 'arp_scout';
+      final binBytes = utf8.encode('#!/bin/sh\nexit 0\n');
+      archive.addFile(ArchiveFile(binName, binBytes.length, binBytes));
+      final zipBytes = ZipEncoder().encode(archive);
+      final assetName = Platform.isWindows
+          ? 'ARP-Scout_windows_x64.zip'
+          : Platform.isMacOS
+              ? 'ARP-Scout_macos.zip'
+              : 'ARP-Scout_linux_x64.zip';
+
+      var returnOnlyTarget = false;
+      final fakeClient = FakeHttpClient((request) async {
+        if (request.url.path.endsWith(assetName)) {
+          final controller = StreamController<List<int>>();
+          final half = zipBytes.length ~/ 2;
+          controller.add(zipBytes.sublist(0, half));
+          unawaited(() async {
+            await chunkGate.future;
+            controller.add(zipBytes.sublist(half));
+            await controller.close();
+          }());
+          return http.StreamedResponse(
+            controller.stream,
+            200,
+            contentLength: zipBytes.length,
+          );
+        }
+
+        if (returnOnlyTarget && !request.url.path.contains('/ARP-Scout/')) {
+          return http.StreamedResponse(const Stream.empty(), 404);
+        }
+
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode({
+            'tag_name': 'v1.0.0',
+            'name': 'v1.0.0',
+            'published_at': '2026-12-01T00:00:00Z',
+            'body': '',
+            'assets': [
+              {
+                'name': assetName,
+                'browser_download_url':
+                    'https://github.com/Tom-McGuire/ARP-Scout/releases/download/v1.0.0/$assetName',
+                'size': zipBytes.length,
+                'content_type': 'application/zip',
+              }
+            ],
+          }))),
+          200,
+        );
+      });
+
+      final gh = GitHubService(client: fakeClient, customCacheDir: tempDir.path);
+      final installer = AppInstallerService(localRegistry: registry, client: fakeClient);
+      final repo = SuiteRepository(
+        gitHubService: gh,
+        registry: registry,
+        installerService: installer,
+      );
+      final vm = LauncherViewModel(repository: repo);
+      addTearDown(vm.dispose);
+
+      await vm.loadApps();
+      expect(vm.apps.length, greaterThan(1));
+      final targetApp = vm.apps.firstWhere((a) => a.id == 'arp-scout');
+
+      // Start install
+      final installFuture = vm.installOrUpdate(targetApp);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(vm.isDownloading, isTrue);
+
+      // Force a concurrent loadApps that shrinks _apps to 1 element mid-download!
+      returnOnlyTarget = true;
+      await vm.loadApps(forceRefresh: true);
+      expect(vm.apps.length, 1);
+      expect(vm.apps.first.id, 'arp-scout');
+      expect(vm.apps.first.status, AppStatus.downloading);
+
+      // Finish download and verify clean completion
+      chunkGate.complete();
+      await installFuture;
+
+      expect(vm.isDownloading, isFalse);
+      expect(vm.errorMessage, isNull);
+      final finished = vm.apps.firstWhere((a) => a.id == 'arp-scout');
+      expect(finished.status, AppStatus.installed);
+      expect(finished.installedVersion, 'v1.0.0');
+    });
+
+    test('H4 & H5: AppRunnerService blocks duplicate launch and waits for exit on terminateApp', () async {
+      if (Platform.isWindows) return; // Uses POSIX /bin/sh sleep script
+
+      final scriptFile = File(p.join(tempDir.path, 'sleeper.sh'))
+        ..writeAsStringSync('#!/bin/sh\nsleep 30\n');
+      Process.runSync('chmod', ['+x', scriptFile.path]);
+
+      final runner = AppRunnerService();
+      var exitedCalled = false;
+
+      await runner.launchApp(
+        appId: 'test-tool',
+        executablePath: scriptFile.path,
+        onExited: () => exitedCalled = true,
+      );
+      expect(runner.isAppRunning('test-tool'), isTrue);
+
+      // Duplicate launch must be rejected
+      await expectLater(
+        () => runner.launchApp(
+          appId: 'test-tool',
+          executablePath: scriptFile.path,
+        ),
+        throwsStateError,
+      );
+
+      // terminateApp waits for exit and clears running state
+      await runner.terminateApp('test-tool');
+      expect(runner.isAppRunning('test-tool'), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(exitedCalled, isTrue);
+    });
+
+    test('H5 & L3: removeInstallation keeps registry entry when delete fails and writes atomically', () async {
+      final appDir = Directory(registry.getAppInstallPath('locked-app'))
+        ..createSync(recursive: true);
+      final binFile = File(p.join(appDir.path, 'locked_app'))
+        ..writeAsStringSync('bin');
+
+      registry.recordInstallation(
+        InstalledAppRecord(
+          appId: 'locked-app',
+          version: 'v1.0.0',
+          installPath: appDir.path,
+          executablePath: binFile.path,
+          installedAt: DateTime.now(),
+        ),
+      );
+      // Atomic write leaves no .tmp file behind
+      expect(File('${registry.registryFilePath}.tmp').existsSync(), isFalse);
+
+      await expectLater(
+        () => registry.removeInstallation(
+          'locked-app',
+          deleteFiles: true,
+          deleteDirectoryFn: (_) async => throw const FileSystemException('File locked'),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      // Registry record must STILL exist because folder was not deleted
+      expect(registry.loadRegistry().containsKey('locked-app'), isTrue);
+      expect(appDir.existsSync(), isTrue);
+    });
+
+    test('M1: extractArchiveSafely preserves contained symlinks and Unix modes while blocking escapes', () {
+      if (Platform.isWindows) return; // Unix symlink and mode test
+
+      // 1. Archive with executable mode + contained symlink chain (like macOS framework)
+      final safeArchive = Archive();
+      final binContent = utf8.encode('#!/bin/sh\necho ok\n');
+      final binEntry = ArchiveFile('Versions/A/tool', binContent.length, binContent)
+        ..mode = 0x1ed; // 0755
+      safeArchive.addFile(binEntry);
+      safeArchive.addFile(ArchiveFile.symlink('Versions/Current', 'A'));
+      safeArchive.addFile(ArchiveFile.symlink('tool', 'Versions/Current/tool'));
+
+      final tarBytes = TarEncoder().encode(safeArchive);
+      final gzBytes = GZipEncoder().encode(tarBytes);
+      final tgzFile = File(p.join(tempDir.path, 'bundle.tar.gz'))
+        ..writeAsBytesSync(gzBytes);
+
+      final destDir = Directory(p.join(tempDir.path, 'extracted_bundle'));
+      AppInstallerService.extractArchiveSafely(tgzFile.path, destDir.path);
+
+      final extractedBin = File(p.join(destDir.path, 'Versions', 'A', 'tool'));
+      expect(extractedBin.existsSync(), isTrue);
+      // Verify execute permission bit restored
+      expect(extractedBin.statSync().mode & 0x40, isNonZero);
+      // Verify contained symlinks created and resolve cleanly
+      final topLink = Link(p.join(destDir.path, 'tool'));
+      expect(topLink.existsSync(), isTrue);
+      expect(File(topLink.path).readAsStringSync(), '#!/bin/sh\necho ok\n');
+
+      // 2. Archive with escaping symlink must throw SecurityException
+      final evilArchive = Archive();
+      evilArchive.addFile(ArchiveFile.symlink('escape', '../../etc/passwd'));
+      final evilTgz = File(p.join(tempDir.path, 'evil.tar.gz'))
+        ..writeAsBytesSync(GZipEncoder().encode(TarEncoder().encode(evilArchive)));
+
+      final evilDest = Directory(p.join(tempDir.path, 'evil_dest'));
+      expect(
+        () => AppInstallerService.extractArchiveSafely(evilTgz.path, evilDest.path),
+        throwsA(isA<SecurityException>()),
+      );
+    });
+
+    test('M2: downloadStreamToFile enforces idle timeout and cancellation', () async {
+      // 1. Idle timeout
+      final stalledController = StreamController<List<int>>();
+      addTearDown(stalledController.close);
+      final stalledClient = FakeHttpClient((_) async {
+        return http.StreamedResponse(stalledController.stream, 200, contentLength: 100);
+      });
+
+      await expectLater(
+        () => AppInstallerService.downloadStreamToFile(
+          client: stalledClient,
+          url: 'https://github.com/Tom-McGuire/ARP-Scout/releases/download/v1.0.0/app.zip',
+          savePath: p.join(tempDir.path, 'stalled.zip'),
+          onProgress: (_, _, _) {},
+          idleTimeout: const Duration(milliseconds: 80),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+
+      // 2. Cancellation
+      final cancelController = StreamController<List<int>>();
+      addTearDown(cancelController.close);
+      final cancelClient = FakeHttpClient((_) async {
+        return http.StreamedResponse(cancelController.stream, 200, contentLength: 100);
+      });
+      final token = DownloadCancelToken();
+      final future = AppInstallerService.downloadStreamToFile(
+        client: cancelClient,
+        url: 'https://github.com/Tom-McGuire/ARP-Scout/releases/download/v1.0.0/app.zip',
+        savePath: p.join(tempDir.path, 'cancelled.zip'),
+        onProgress: (_, _, _) {},
+        cancelToken: token,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      token.cancel();
+      await expectLater(future, throwsA(isA<DownloadCancelledException>()));
+    });
+
+    test('M6 & L4: GitHubService strips PAT for untrusted manual hosts and skips legacy fallback when rate-limited', () async {
+      final seenAuthHeaders = <String, String?>{};
+      final requestedPaths = <String>[];
+
+      final fakeClient = FakeHttpClient((request) async {
+        seenAuthHeaders[request.url.host] = request.headers['Authorization'];
+        requestedPaths.add(request.url.path);
+
+        if (request.url.host == 'api.github.com') {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"message":"API rate limit exceeded"}')),
+            403,
+            headers: {
+              'x-ratelimit-remaining': '0',
+              'x-ratelimit-reset': '${DateTime.now().add(const Duration(minutes: 30)).millisecondsSinceEpoch ~/ 1000}',
+            },
+          );
+        }
+
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('%PDF-1.4\n')),
+          200,
+          headers: {'content-type': 'application/pdf'},
+        );
+      });
+
+      final gh = GitHubService(
+        client: fakeClient,
+        personalAccessToken: 'ghp_secret_test_token',
+        customCacheDir: tempDir.path,
+      );
+
+      // Trusted GitHub host receives Authorization header
+      await gh.downloadManualBytes(
+        'https://raw.githubusercontent.com/Tom-McGuire/Net-Design/main/USER_MANUAL.pdf',
+      );
+      expect(seenAuthHeaders['raw.githubusercontent.com'], 'Bearer ghp_secret_test_token');
+
+      // Third-party host must NOT receive GitHub PAT
+      await gh.downloadManualBytes('https://docs.example.com/manual.pdf');
+      expect(seenAuthHeaders['docs.example.com'], isNull);
+
+      // Rate-limited primary lookup must NOT issue a second request to legacyRepoName
+      const def = AppCatalogDefinition(
+        id: 'packet-scout',
+        name: 'Packet Scout',
+        repoName: 'Packet-Scout',
+        defaultExecutableName: 'packet_scout',
+        legacyId: 'packet-inspector',
+        legacyRepoName: 'Packet-Inspector',
+        category: 'Packet Analysis',
+        summary: 'Summary',
+        icon: Icons.analytics,
+      );
+      requestedPaths.clear();
+      await gh.fetchAllPublicReleases([def]);
+      expect(requestedPaths.any((path) => path.contains('/Packet-Scout/')), isTrue);
+      expect(requestedPaths.any((path) => path.contains('/Packet-Inspector/')), isFalse);
+    });
+
+    test('L5: Windows asset matcher ignores docs.zip/sources.zip and matches platform zip', () {
+      final docsOnlyRelease = ReleaseInfo(
+        tagName: 'v1.0.0',
+        name: 'v1.0.0',
+        publishedAt: DateTime(2026, 12, 1),
+        body: '',
+        assets: const [
+          ReleaseAsset(
+            name: 'docs.zip',
+            downloadUrl: 'https://github.com/x/y/releases/download/v1.0.0/docs.zip',
+            sizeBytes: 100,
+            contentType: 'application/zip',
+          ),
+          ReleaseAsset(
+            name: 'sources.zip',
+            downloadUrl: 'https://github.com/x/y/releases/download/v1.0.0/sources.zip',
+            sizeBytes: 100,
+            contentType: 'application/zip',
+          ),
+        ],
+      );
+      expect(
+        docsOnlyRelease.findAssetForPlatform(isWindows: true, isMacOS: false, isLinux: false),
+        isNull,
+      );
+
+      final winFallbackRelease = ReleaseInfo(
+        tagName: 'v1.0.0',
+        name: 'v1.0.0',
+        publishedAt: DateTime(2026, 12, 1),
+        body: '',
+        assets: const [
+          ReleaseAsset(
+            name: 'docs.zip',
+            downloadUrl: 'https://github.com/x/y/releases/download/v1.0.0/docs.zip',
+            sizeBytes: 100,
+            contentType: 'application/zip',
+          ),
+          ReleaseAsset(
+            name: 'ARP-Scout_win64.zip',
+            downloadUrl: 'https://github.com/x/y/releases/download/v1.0.0/ARP-Scout_win64.zip',
+            sizeBytes: 1000,
+            contentType: 'application/zip',
+          ),
+        ],
+      );
+      expect(
+        winFallbackRelease
+            .findAssetForPlatform(isWindows: true, isMacOS: false, isLinux: false)
+            ?.name,
+        'ARP-Scout_win64.zip',
+      );
+    });
+  });
+}
+
+class _DelayedInitDeviceRepository extends DeviceRepository {
+  final Future<void> _initFuture;
+
+  _DelayedInitDeviceRepository(this._initFuture)
+      : super(database: SharedDeviceDatabase(customDb: sqlite3.openInMemory()));
+
+  @override
+  Future<void> init() => _initFuture;
 }

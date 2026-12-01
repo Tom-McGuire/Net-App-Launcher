@@ -5,6 +5,7 @@ import 'package:network_suite_shared/network_suite_shared.dart';
 import 'package:path/path.dart' as p;
 import '../../core/constants.dart';
 import '../../domain/models/release_info.dart';
+import 'app_installer_service.dart';
 
 /// Represents a cached release with its HTTP ETag and retrieval timestamp.
 class CachedReleaseEntry {
@@ -261,6 +262,7 @@ class GitHubService {
     final futures = catalog.map((app) async {
       var release = await fetchLatestRelease(app.repoName, forceRefresh: forceRefresh);
       if (release == null &&
+          !_isRateLimited &&
           app.legacyRepoName != null &&
           app.legacyRepoName!.trim().isNotEmpty) {
         release = await fetchLatestRelease(
@@ -319,10 +321,7 @@ class GitHubService {
 
     try {
       final uri = Uri.parse(candidate);
-      final headers = <String, String>{'User-Agent': 'NetworkSuiteLauncher/1.0'};
-      if (personalAccessToken != null && personalAccessToken!.isNotEmpty) {
-        headers['Authorization'] = 'Bearer $personalAccessToken';
-      }
+      final headers = _buildManualRequestHeaders(candidate);
       final response = await _client
           .head(uri, headers: headers)
           .timeout(const Duration(seconds: 5));
@@ -339,16 +338,27 @@ class GitHubService {
     return null;
   }
 
+  /// Builds HTTP headers for manual PDF requests, attaching the GitHub PAT
+  /// only when [url] targets a trusted GitHub host.
+  Map<String, String> _buildManualRequestHeaders(String url) {
+    final headers = <String, String>{'User-Agent': 'NetworkSuiteLauncher/1.0'};
+    final token = personalAccessToken?.trim();
+    if (token != null &&
+        token.isNotEmpty &&
+        AppInstallerService.isTrustedDownloadUrl(url)) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
   /// Downloads the raw PDF bytes from [url].
   Future<List<int>> downloadManualBytes(String url) async {
     if (!_isValidPdfLink(url)) {
       throw Exception('Invalid PDF manual URL: $url');
     }
-    final uri = Uri.parse(url.trim());
-    final headers = <String, String>{'User-Agent': 'NetworkSuiteLauncher/1.0'};
-    if (personalAccessToken != null && personalAccessToken!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $personalAccessToken';
-    }
+    final trimmed = url.trim();
+    final uri = Uri.parse(trimmed);
+    final headers = _buildManualRequestHeaders(trimmed);
     final response = await _client
         .get(uri, headers: headers)
         .timeout(const Duration(seconds: 30));

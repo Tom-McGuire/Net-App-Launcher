@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
@@ -12,8 +13,16 @@ class AppsDashboardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final vm = context.watch<LauncherViewModel>();
-    final apps = vm.filteredApps;
+    final vm = context.read<LauncherViewModel>();
+    final toolbarState = context.select(
+      (LauncherViewModel m) => (
+        searchQuery: m.searchQuery,
+        selectedCategory: m.selectedCategory,
+        showUnreleased: m.showUnreleased,
+        isLoading: m.isLoading,
+        isDownloading: m.isDownloading,
+      ),
+    );
 
     return Column(
       children: [
@@ -35,7 +44,7 @@ class AppsDashboardView extends StatelessWidget {
                   decoration: InputDecoration(
                     hintText: 'Search suite applications...',
                     prefixIcon: const Icon(Icons.search, size: 15),
-                    suffixIcon: vm.searchQuery.isNotEmpty
+                    suffixIcon: toolbarState.searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear, size: 14),
                             onPressed: () => vm.setSearchQuery(''),
@@ -53,7 +62,7 @@ class AppsDashboardView extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: vm.availableCategories.map((cat) {
-                      final isSelected = (vm.selectedCategory ?? 'All') == cat;
+                      final isSelected = (toolbarState.selectedCategory ?? 'All') == cat;
                       return Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: FilterChip(
@@ -81,13 +90,17 @@ class AppsDashboardView extends StatelessWidget {
                     'Developer View',
                     style: TextStyle(
                       fontSize: 11,
-                      color: vm.showUnreleased ? AppTheme.primaryAccent : AppTheme.textSecondary,
+                      color: toolbarState.showUnreleased
+                          ? AppTheme.primaryAccent
+                          : AppTheme.textSecondary,
                     ),
                   ),
                   const SizedBox(width: 4),
                   Switch(
-                    value: vm.showUnreleased,
-                    onChanged: (_) => vm.toggleShowUnreleased(),
+                    value: toolbarState.showUnreleased,
+                    onChanged: toolbarState.isDownloading
+                        ? null
+                        : (_) => vm.toggleShowUnreleased(),
                     activeThumbColor: AppTheme.primaryAccent,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -96,9 +109,13 @@ class AppsDashboardView extends StatelessWidget {
               const SizedBox(width: 8),
 
               IconButton(
-                tooltip: 'Check GitHub Releases',
+                tooltip: toolbarState.isDownloading
+                    ? 'Refresh disabled while installing'
+                    : 'Check GitHub Releases',
                 icon: const Icon(Icons.refresh, size: 18),
-                onPressed: vm.isLoading ? null : () => vm.loadApps(forceRefresh: true),
+                onPressed: (toolbarState.isLoading || toolbarState.isDownloading)
+                    ? null
+                    : () => vm.loadApps(forceRefresh: true),
               ),
             ],
           ),
@@ -106,7 +123,7 @@ class AppsDashboardView extends StatelessWidget {
 
         // Primary Grid View (Tier 4)
         Expanded(
-          child: vm.isLoading
+          child: toolbarState.isLoading
               ? const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -117,9 +134,14 @@ class AppsDashboardView extends StatelessWidget {
                     ],
                   ),
                 )
-              : apps.isEmpty
-                  ? _buildEmptyState(context, vm)
-                  : LayoutBuilder(
+              : Selector<LauncherViewModel, List<String>>(
+                  selector: (_, m) => m.filteredApps.map((a) => a.id).toList(),
+                  shouldRebuild: (prev, next) => !listEquals(prev, next),
+                  builder: (context, appIds, _) {
+                    if (appIds.isEmpty) {
+                      return _buildEmptyState(context, vm, toolbarState.isDownloading);
+                    }
+                    return LayoutBuilder(
                       builder: (context, constraints) {
                         // Responsive 2-column or 3-column layout
                         final crossAxisCount = constraints.maxWidth > 1100
@@ -136,29 +158,42 @@ class AppsDashboardView extends StatelessWidget {
                             mainAxisSpacing: 14,
                             mainAxisExtent: 210,
                           ),
-                          itemCount: apps.length,
+                          itemCount: appIds.length,
                           itemBuilder: (context, index) {
-                            final app = apps[index];
-                            return AppCardItem(
-                              app: app,
-                              onInstallOrUpdate: () => vm.installOrUpdate(app),
-                              onLaunch: () => vm.launch(app),
-                              onStop: () => vm.stop(app),
-                              onUninstall: () => vm.uninstall(app),
-                              onDownloadManual: app.hasManualPdf
-                                  ? () => _handleDownloadManual(context, vm, app)
-                                  : null,
+                            final appId = appIds[index];
+                            return Selector<LauncherViewModel, SuiteApp?>(
+                              selector: (_, m) => m.findAppById(appId),
+                              shouldRebuild: (prev, next) => !identical(prev, next),
+                              builder: (context, app, _) {
+                                if (app == null) return const SizedBox.shrink();
+                                return AppCardItem(
+                                  app: app,
+                                  onInstallOrUpdate: () => vm.installOrUpdate(app),
+                                  onLaunch: () => vm.launch(app),
+                                  onStop: () => vm.stop(app),
+                                  onUninstall: () => vm.uninstall(app),
+                                  onDownloadManual: app.hasManualPdf
+                                      ? () => _handleDownloadManual(context, vm, app)
+                                      : null,
+                                );
+                              },
                             );
                           },
                         );
                       },
-                    ),
+                    );
+                  },
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, LauncherViewModel vm) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    LauncherViewModel vm,
+    bool isDownloading,
+  ) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 550),
@@ -196,13 +231,15 @@ class AppsDashboardView extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   FilledButton.icon(
-                    onPressed: () => vm.loadApps(forceRefresh: true),
+                    onPressed: (vm.isLoading || isDownloading)
+                        ? null
+                        : () => vm.loadApps(forceRefresh: true),
                     icon: const Icon(Icons.refresh, size: 15),
                     label: const Text('Refresh Discovery'),
                   ),
                   if (!vm.showUnreleased)
                     OutlinedButton.icon(
-                      onPressed: vm.toggleShowUnreleased,
+                      onPressed: isDownloading ? null : vm.toggleShowUnreleased,
                       icon: const Icon(Icons.developer_mode, size: 15),
                       label: const Text('Show All Suite Catalog'),
                     ),
@@ -271,7 +308,8 @@ class AppsDashboardView extends StatelessWidget {
 
   static void _openLocalFile(String filePath) {
     if (Platform.isWindows) {
-      Process.run('cmd', ['/c', 'start', '', filePath]);
+      // Avoid cmd.exe (/c start) so paths containing & or ^ are never interpreted by the shell
+      Process.run('rundll32.exe', ['url.dll,FileProtocolHandler', filePath]);
     } else if (Platform.isMacOS) {
       Process.run('open', [filePath]);
     } else {

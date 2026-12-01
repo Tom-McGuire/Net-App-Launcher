@@ -66,25 +66,31 @@ class SuiteRepository {
       forceRefresh: forceRefresh,
     );
 
+    // Check external CLI dependencies in parallel (L2)
+    final depFutures = catalog.map((def) async {
+      if (def.dependencyId != null && def.dependencyName != null) {
+        return _dependencyService.checkDependency(
+          id: def.dependencyId!,
+          name: def.dependencyName!,
+          installCommand: def.dependencyInstallCmd ?? '',
+          forceRefresh: forceRefresh,
+        );
+      }
+      return null;
+    }).toList();
+    final depResults = await Future.wait(depFutures);
+
     final apps = <SuiteApp>[];
 
-    for (final def in catalog) {
+    for (var i = 0; i < catalog.length; i++) {
+      final def = catalog[i];
       final release = releases[def.repoName] ??
           releases[def.id] ??
           (def.legacyRepoName != null ? releases[def.legacyRepoName!] : null);
       final installed = installedMap[def.id] ??
           (def.legacyId != null ? installedMap[def.legacyId!] : null);
       final isPublic = release != null;
-
-      // Check external CLI dependency if required
-      DependencyInfo? depInfo;
-      if (def.dependencyId != null && def.dependencyName != null) {
-        depInfo = await _dependencyService.checkDependency(
-          id: def.dependencyId!,
-          name: def.dependencyName!,
-          installCommand: def.dependencyInstallCmd ?? '',
-        );
-      }
+      final DependencyInfo? depInfo = depResults[i];
 
       // Determine executable path
       String? exePath = installed?.executablePath;
@@ -156,11 +162,14 @@ class SuiteRepository {
     return Uint8List.fromList(bytes);
   }
 
+  bool isAppRunning(String appId) => _runnerService.isAppRunning(appId);
+
   /// Installs or updates a suite application.
   Future<String> installApp({
     required SuiteApp app,
     required DownloadProgressCallback onProgress,
     void Function(String message)? onStatusUpdate,
+    DownloadCancelToken? cancelToken,
   }) async {
     final release = app.latestRelease;
     if (release == null) {
@@ -168,11 +177,11 @@ class SuiteRepository {
     }
 
     if (_runnerService.isAppRunning(app.id)) {
-      _runnerService.terminateApp(app.id);
+      await _runnerService.terminateApp(app.id);
     }
     final legacyId = app.definition.legacyId;
     if (legacyId != null && _runnerService.isAppRunning(legacyId)) {
-      _runnerService.terminateApp(legacyId);
+      await _runnerService.terminateApp(legacyId);
     }
 
     final exePath = await _installerService.installOrUpdateApp(
@@ -182,11 +191,16 @@ class SuiteRepository {
       release: release,
       onProgress: onProgress,
       onStatusUpdate: onStatusUpdate,
+      cancelToken: cancelToken,
     );
 
     // Clean up legacy installation record & directory after migrating to new app ID
     if (legacyId != null && legacyId.isNotEmpty) {
-      _registry.removeInstallation(legacyId, deleteFiles: true);
+      try {
+        await _registry.removeInstallation(legacyId, deleteFiles: true);
+      } catch (_) {
+        // Don't fail a successful install under the new ID if legacy cleanup encounters a lock
+      }
     }
 
     return exePath;
@@ -211,24 +225,24 @@ class SuiteRepository {
     );
   }
 
-  /// Stops a running suite application.
-  void terminateApp(String appId) {
-    _runnerService.terminateApp(appId);
+  /// Stops a running suite application and waits for it to exit.
+  Future<void> terminateApp(String appId) {
+    return _runnerService.terminateApp(appId);
   }
 
   /// Uninstalls an application from local disk (including any legacy installation).
-  void uninstallApp(String appId) {
+  Future<void> uninstallApp(String appId) async {
     if (_runnerService.isAppRunning(appId)) {
-      _runnerService.terminateApp(appId);
+      await _runnerService.terminateApp(appId);
     }
-    _registry.removeInstallation(appId, deleteFiles: true);
+    await _registry.removeInstallation(appId, deleteFiles: true);
 
     for (final def in SuiteConstants.catalog) {
       if (def.id == appId && def.legacyId != null) {
         if (_runnerService.isAppRunning(def.legacyId!)) {
-          _runnerService.terminateApp(def.legacyId!);
+          await _runnerService.terminateApp(def.legacyId!);
         }
-        _registry.removeInstallation(def.legacyId!, deleteFiles: true);
+        await _registry.removeInstallation(def.legacyId!, deleteFiles: true);
       }
     }
   }
