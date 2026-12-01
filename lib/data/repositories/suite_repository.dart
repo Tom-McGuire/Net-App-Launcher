@@ -33,10 +33,16 @@ class SuiteRepository {
   DateTime? get rateLimitResetTime => _gitHubService.rateLimitResetTime;
 
   /// Checks whether a newer release of the Launcher itself is published on GitHub.
+  /// Checks [SuiteConstants.launcherRepoName] first, falling back to
+  /// [SuiteConstants.legacyLauncherRepoName] during the repository rename transition.
   Future<ReleaseInfo?> checkLauncherSelfUpdate({bool forceRefresh = false}) async {
     try {
-      final release = await _gitHubService.fetchLatestRelease(
+      var release = await _gitHubService.fetchLatestRelease(
         SuiteConstants.launcherRepoName,
+        forceRefresh: forceRefresh,
+      );
+      release ??= await _gitHubService.fetchLatestRelease(
+        SuiteConstants.legacyLauncherRepoName,
         forceRefresh: forceRefresh,
       );
       if (release != null &&

@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = Network Suite Launcher
+PRODUCT_NAME = Scout Launcher
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = io.github.tommcguire.netAppLauncher
+PRODUCT_BUNDLE_IDENTIFIER = io.github.tommcguire.scoutLauncher
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright (C) 2026 Tom McGuire. All rights reserved.

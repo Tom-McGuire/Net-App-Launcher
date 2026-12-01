@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 class SuiteConstants {
-  static const String appTitle = 'Network Suite Launcher';
+  static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.9.0.Beta',
+    defaultValue: 'v0.9.1.Beta',
   );
-  static const String launcherRepoName = 'Net-App-Launcher';
+  static const String launcherRepoName = 'Scout-Launcher';
+  static const String legacyLauncherRepoName = 'Net-App-Launcher';
   static const String defaultGithubOwner = 'Tom-McGuire';
 
   /// Standard apps storage directory path under %LOCALAPPDATA%\NetworkSuite\apps

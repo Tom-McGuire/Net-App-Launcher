@@ -93,27 +93,27 @@ jobs:
 
           # Package Debian installer (.deb)
           PKG_DIR="build/deb_pkg"
-          mkdir -p "$PKG_DIR/usr/lib/network-suite-launcher"
+          mkdir -p "$PKG_DIR/usr/lib/scout-launcher"
           mkdir -p "$PKG_DIR/usr/bin"
           mkdir -p "$PKG_DIR/usr/share/applications"
           mkdir -p "$PKG_DIR/usr/share/icons/hicolor/256x256/apps"
           mkdir -p "$PKG_DIR/DEBIAN"
 
-          cp -r build/linux/x64/release/bundle/* "$PKG_DIR/usr/lib/network-suite-launcher/"
-          cp assets/icons/app_icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/network-suite-launcher.png"
+          cp -r build/linux/x64/release/bundle/* "$PKG_DIR/usr/lib/scout-launcher/"
+          cp assets/icons/app_icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/scout-launcher.png"
 
-          cat << 'EOF' > "$PKG_DIR/usr/bin/network-suite-launcher"
+          cat << 'EOF' > "$PKG_DIR/usr/bin/scout-launcher"
           #!/bin/sh
-          exec /usr/lib/network-suite-launcher/net_app_launcher "$@"
+          exec /usr/lib/scout-launcher/scout_launcher "$@"
           EOF
-          chmod +x "$PKG_DIR/usr/bin/network-suite-launcher"
+          chmod +x "$PKG_DIR/usr/bin/scout-launcher"
 
-          cat << 'EOF' > "$PKG_DIR/usr/share/applications/network-suite-launcher.desktop"
+          cat << 'EOF' > "$PKG_DIR/usr/share/applications/scout-launcher.desktop"
           [Desktop Entry]
-          Name=Network Suite Launcher
-          Comment=Launcher and Manager for Network Discovery Suite
-          Exec=network-suite-launcher
-          Icon=network-suite-launcher
+          Name=Scout Launcher
+          Comment=Launcher and Manager for the Scout Network Suite
+          Exec=scout-launcher
+          Icon=scout-launcher
           Terminal=false
           Type=Application
           Categories=Network;Utility;
@@ -123,12 +123,12 @@ jobs:
           CLEAN_VER="${RAW_VER//-/.}"
 
           cat << EOF > "$PKG_DIR/DEBIAN/control"
-          Package: network-suite-launcher
+          Package: scout-launcher
           Version: $CLEAN_VER
           Architecture: amd64
           Maintainer: Tom McGuire
-          Description: Network Suite Launcher and Hub
-           Desktop launcher and manager for the Network Discovery Suite.
+          Description: Scout Launcher and Hub
+           Desktop launcher and manager for the Scout Network Suite.
           EOF
 
           dpkg-deb --build "$PKG_DIR" "${{ github.event.repository.name }}_linux_amd64.deb"
@@ -150,7 +150,7 @@ jobs:
           mkdir -p build/dmg_temp
           cp -R "build/macos/Build/Products/Release/"*.app build/dmg_temp/
           ln -s /Applications build/dmg_temp/Applications
-          hdiutil create -volname "Network Suite Launcher" -srcfolder build/dmg_temp -ov -format UDZO "${{ github.event.repository.name }}_macos.dmg"
+          hdiutil create -volname "Scout Launcher" -srcfolder build/dmg_temp -ov -format UDZO "${{ github.event.repository.name }}_macos.dmg"
 
       # Step 6: Stash the archive as a temporary workflow artifact
       - name: Stash build asset

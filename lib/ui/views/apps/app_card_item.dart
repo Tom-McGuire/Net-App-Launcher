@@ -194,33 +194,37 @@ class AppCardItem extends StatelessWidget {
             // Row 3: Action Buttons & Installed Version
             Row(
               children: [
-                if (app.installedVersion != null)
-                  Text(
-                    'Installed: ${app.installedVersion}',
-                    style: TextStyle(
-                      fontFamily: 'Consolas',
-                      fontSize: 11,
-                      color: AppTheme.textPrimary.withValues(alpha: 0.6),
-                    ),
-                  )
-                else if (release != null)
-                  Text(
-                    'Latest: ${release.tagName}',
-                    style: TextStyle(
-                      fontFamily: 'Consolas',
-                      fontSize: 11,
-                      color: AppTheme.textPrimary.withValues(alpha: 0.6),
-                    ),
-                  )
-                else
-                  Text(
-                    'Unpublished',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.textPrimary.withValues(alpha: 0.4),
-                    ),
-                  ),
-                const Spacer(),
+                Expanded(
+                  child: app.installedVersion != null
+                      ? Text(
+                          'Installed: ${app.installedVersion}',
+                          style: TextStyle(
+                            fontFamily: 'Consolas',
+                            fontSize: 11,
+                            color: AppTheme.textPrimary.withValues(alpha: 0.6),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : release != null
+                          ? Text(
+                              'Latest: ${release.tagName}',
+                              style: TextStyle(
+                                fontFamily: 'Consolas',
+                                fontSize: 11,
+                                color: AppTheme.textPrimary.withValues(alpha: 0.6),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : Text(
+                              'Unpublished',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textPrimary.withValues(alpha: 0.4),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                ),
+                const SizedBox(width: 8),
 
                 // Update Button
                 if (app.hasUpdate && !isDownloading) ...[

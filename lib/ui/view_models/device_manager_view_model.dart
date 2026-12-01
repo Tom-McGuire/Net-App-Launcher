@@ -35,8 +35,11 @@ class DeviceManagerViewModel extends ChangeNotifier {
   String? _feedbackMessage;
   bool _isFeedbackError = false;
   final Set<String> _selectedMacs = {};
+  bool _isDemoMode = false;
+  List<SharedDevice> _demoDevices = [];
 
   List<SharedDevice> get devices => _devices;
+  bool get isDemoMode => _isDemoMode;
   List<UnifiedDeviceCategory> get categories => _categories;
   List<CustomDeviceCategory> get customCategories => _customCategories;
   int get totalCount => _totalCount;
@@ -79,7 +82,7 @@ class DeviceManagerViewModel extends ChangeNotifier {
   }
 
   void _onExternalDatabaseChanged() {
-    if (_disposed || _suppressStreamEvents) return;
+    if (_disposed || _suppressStreamEvents || _isDemoMode) return;
     if (_externalReloadScheduled) return;
     _externalReloadScheduled = true;
     scheduleMicrotask(() {
@@ -115,6 +118,11 @@ class DeviceManagerViewModel extends ChangeNotifier {
 
   void loadDevices() {
     if (_disposed) return;
+    if (_isDemoMode) {
+      _applyDemoFilter();
+      _safeNotify();
+      return;
+    }
     try {
       _customCategories = _repository.getCustomCategories();
       _categories = _repository.getUnifiedCategories();
@@ -130,6 +138,121 @@ class DeviceManagerViewModel extends ChangeNotifier {
       _setFeedback('Database read failed: $e', isError: true);
     }
     _safeNotify();
+  }
+
+  /// Populates realistic in-memory demo devices without touching SharedDeviceDatabase.
+  void startDemoMode() {
+    if (_isDemoMode) return;
+    _isDemoMode = true;
+    _isLoading = false;
+    _searchQuery = '';
+    _selectedCategory = 'all';
+    _selectedMacs.clear();
+    _selectedDevice = null;
+
+    final now = DateTime.now();
+    _demoDevices = [
+      SharedDevice(
+        macAddress: 'AA:BB:CC:10:00:01',
+        name: 'FOH-Core-Switch (M4250)',
+        vendor: 'Netgear Inc.',
+        deviceType: 'switch',
+        notes: 'Primary AV Management & Dante Core Switch',
+        sourceApp: 'Show-Scout',
+        createdAt: now.subtract(const Duration(days: 5)),
+        updatedAt: now.subtract(const Duration(minutes: 4)),
+        isIgmpQuerier: true,
+        igmpQuerierVersion: 'v2',
+      ),
+      SharedDevice(
+        macAddress: 'AA:BB:CC:10:00:02',
+        name: 'Stage-Left-GigaCore',
+        vendor: 'Luminex Network Intelligence',
+        deviceType: 'switch',
+        notes: 'Stage Left Fiber Ring Trunk (Port 25/26)',
+        sourceApp: 'Show-Scout',
+        createdAt: now.subtract(const Duration(days: 5)),
+        updatedAt: now.subtract(const Duration(minutes: 6)),
+      ),
+      SharedDevice(
+        macAddress: 'AA:BB:CC:20:01:10',
+        name: 'GrandMA3-FullSize-FOH',
+        vendor: 'MA Lighting Technology',
+        deviceType: 'workstation',
+        notes: 'sACN Universe 1-32 Primary Lighting Console',
+        sourceApp: 'ARP-Scout',
+        createdAt: now.subtract(const Duration(days: 3)),
+        updatedAt: now.subtract(const Duration(minutes: 12)),
+      ),
+      SharedDevice(
+        macAddress: 'AA:BB:CC:30:02:05',
+        name: 'Yamaha-Rio3224-D2',
+        vendor: 'Yamaha Corporation',
+        deviceType: 'iot',
+        notes: 'Dante Primary/Secondary Stagebox (VLAN 20)',
+        sourceApp: 'Socket-Scout',
+        createdAt: now.subtract(const Duration(days: 2)),
+        updatedAt: now.subtract(const Duration(minutes: 18)),
+      ),
+      SharedDevice(
+        macAddress: 'AA:BB:CC:40:03:08',
+        name: 'FOH-Gateway-Router',
+        vendor: 'Cisco Systems',
+        deviceType: 'router',
+        notes: 'Production WAN & Management Gateway',
+        sourceApp: 'Net-Route-Scout',
+        createdAt: now.subtract(const Duration(days: 7)),
+        updatedAt: now.subtract(const Duration(hours: 1)),
+      ),
+      SharedDevice(
+        macAddress: 'AA:BB:CC:50:04:12',
+        name: 'Media-Server-Disguise',
+        vendor: 'Super Micro Computer',
+        deviceType: 'server',
+        notes: 'NDI & Disguise gx3 Playback Node',
+        sourceApp: 'Packet-Scout',
+        createdAt: now.subtract(const Duration(days: 1)),
+        updatedAt: now.subtract(const Duration(minutes: 30)),
+      ),
+    ];
+
+    if (_categories.isEmpty) {
+      _categories = DeviceCategory.values
+          .map((c) => UnifiedDeviceCategory.fromBuiltIn(c))
+          .toList();
+    }
+    _applyDemoFilter();
+    _safeNotify();
+  }
+
+  void _applyDemoFilter() {
+    final q = _searchQuery.trim().toLowerCase();
+    _devices = _demoDevices.where((d) {
+      if (_selectedCategory != 'all' &&
+          (d.deviceType ?? 'other') != _selectedCategory) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final inName = d.name.toLowerCase().contains(q);
+        final inMac = d.macAddress.toLowerCase().contains(q);
+        final inVendor = (d.vendor ?? '').toLowerCase().contains(q);
+        if (!inName && !inMac && !inVendor) return false;
+      }
+      return true;
+    }).toList();
+    _totalCount = _demoDevices.length;
+  }
+
+  /// Exits Demo Mode, clears all in-memory demo devices, and reloads real DB state.
+  void endDemoMode() {
+    if (!_isDemoMode) return;
+    _isDemoMode = false;
+    _demoDevices = [];
+    _selectedMacs.clear();
+    _selectedDevice = null;
+    _searchQuery = '';
+    _selectedCategory = 'all';
+    loadDevices();
   }
 
   /// Resolves any device category key into a [UnifiedDeviceCategory] with icon and label.

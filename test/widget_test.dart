@@ -1,20 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:net_app_launcher/core/app_theme.dart';
-import 'package:net_app_launcher/core/constants.dart';
-import 'package:net_app_launcher/data/repositories/device_repository.dart';
-import 'package:net_app_launcher/domain/models/release_info.dart';
-import 'package:net_app_launcher/domain/models/suite_app.dart';
-import 'package:net_app_launcher/main.dart';
-import 'package:net_app_launcher/ui/view_models/device_manager_view_model.dart';
-import 'package:net_app_launcher/ui/view_models/launcher_view_model.dart';
-import 'package:net_app_launcher/ui/views/apps/app_card_item.dart';
-import 'package:net_app_launcher/ui/views/apps/app_details_dialog.dart';
-import 'package:net_app_launcher/ui/views/devices/add_device_dialog.dart';
-import 'package:net_app_launcher/ui/views/devices/create_category_dialog.dart';
-import 'package:net_app_launcher/ui/views/devices/device_manager_view.dart';
-import 'package:net_app_launcher/ui/views/devices/edit_device_dialog.dart';
-import 'package:net_app_launcher/ui/views/launcher_self_update_dialog.dart';
+import 'package:scout_launcher/core/app_theme.dart';
+import 'package:scout_launcher/core/constants.dart';
+import 'package:scout_launcher/data/repositories/device_repository.dart';
+import 'package:scout_launcher/domain/models/release_info.dart';
+import 'package:scout_launcher/domain/models/suite_app.dart';
+import 'package:scout_launcher/main.dart';
+import 'package:scout_launcher/ui/view_models/device_manager_view_model.dart';
+import 'package:scout_launcher/ui/view_models/launcher_view_model.dart';
+import 'package:scout_launcher/ui/views/apps/app_card_item.dart';
+import 'package:scout_launcher/ui/views/apps/app_details_dialog.dart';
+import 'package:scout_launcher/ui/views/devices/add_device_dialog.dart';
+import 'package:scout_launcher/ui/views/devices/create_category_dialog.dart';
+import 'package:scout_launcher/ui/views/devices/device_manager_view.dart';
+import 'package:scout_launcher/ui/views/devices/edit_device_dialog.dart';
+import 'package:scout_launcher/ui/views/launcher_self_update_dialog.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
 import 'package:provider/provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -132,12 +132,14 @@ void main() {
     await tester.pump();
 
     // Verify top control bar
-    expect(find.text('NETWORK SUITE LAUNCHER'), findsOneWidget);
+    expect(find.text('SCOUT LAUNCHER'), findsOneWidget);
     expect(find.text('Store'), findsOneWidget);
     expect(find.text('Shared Devices'), findsOneWidget);
     expect(find.text('Interface:'), findsOneWidget);
     expect(find.text('App Default (None)'), findsOneWidget);
     expect(find.byTooltip('Refresh Network Interfaces'), findsOneWidget);
+    expect(find.byTooltip('User Manual (PDF)'), findsOneWidget);
+    expect(find.text('Demo'), findsOneWidget);
 
     // Switch to Shared Devices tab
     await tester.tap(find.text('Shared Devices'));
@@ -212,6 +214,71 @@ void main() {
     expect(find.text('Firewall / UTM'), findsWidgets); // In filter chip and table row
   });
 
+  testWidgets('Demo Spotlight Walkthrough loads isolated demo data and clears on finish', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final deviceVm = DeviceManagerViewModel(repository: DeviceRepository(database: db));
+    final launcherVm = MockLauncherViewModel();
+
+    await tester.pumpWidget(
+      NetworkSuiteLauncherApp(
+        launcherViewModel: launcherVm,
+        deviceManagerViewModel: deviceVm,
+      ),
+    );
+    await tester.pump();
+
+    expect(launcherVm.isDemoMode, isFalse);
+    expect(deviceVm.isDemoMode, isFalse);
+    expect(db.getDeviceCount(), 0);
+
+    // Start Demo Walkthrough
+    await tester.tap(find.byKey(const Key('demo_walkthrough_button')));
+    await tester.pumpAndSettle();
+
+    expect(launcherVm.isDemoMode, isTrue);
+    expect(deviceVm.isDemoMode, isTrue);
+    expect(launcherVm.apps.isNotEmpty, isTrue);
+    expect(deviceVm.devices.length, 6);
+    // Strict DB isolation: real SQLite database must remain untouched
+    expect(db.getDeviceCount(), 0);
+
+    // Step 1 of 4
+    expect(find.text('DEMO WALKTHROUGH • STEP 1 OF 4'), findsOneWidget);
+    expect(find.text('Top Navigation Tabs'), findsOneWidget);
+    expect(find.text('Exit Demo'), findsOneWidget);
+
+    // Advance through steps 2 -> 3 -> 4
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO WALKTHROUGH • STEP 2 OF 4'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO WALKTHROUGH • STEP 3 OF 4'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO WALKTHROUGH • STEP 4 OF 4'), findsOneWidget);
+    expect(find.text('Finish & Clear'), findsOneWidget);
+    expect(launcherVm.selectedTabIndex, 1);
+
+    // Finish & Clear
+    await tester.tap(find.text('Finish & Clear'));
+    await tester.pumpAndSettle();
+
+    expect(launcherVm.isDemoMode, isFalse);
+    expect(deviceVm.isDemoMode, isFalse);
+    expect(deviceVm.devices, isEmpty);
+    expect(db.getDeviceCount(), 0);
+    expect(find.text('Demo'), findsOneWidget);
+  });
+
   testWidgets('LauncherSelfUpdateDialog renders release details and update actions', (WidgetTester tester) async {
     final release = ReleaseInfo(
       tagName: 'v0.7.0.Beta',
@@ -243,7 +310,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Network Suite Launcher Update'), findsOneWidget);
+    expect(find.text('Scout Launcher Update'), findsOneWidget);
     expect(find.textContaining('v0.7.0.Beta'), findsWidgets);
     expect(find.textContaining('Added Windows Inno Setup installer'), findsOneWidget);
     expect(find.text('Later'), findsOneWidget);

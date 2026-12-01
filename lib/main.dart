@@ -78,7 +78,7 @@ class _NetworkSuiteLauncherAppState extends State<NetworkSuiteLauncherApp> {
         ),
       ],
       child: MaterialApp(
-        title: 'Network Suite Launcher',
+        title: 'Scout Launcher',
         debugShowCheckedModeBanner: false,
         themeMode: AppTheme.isDark ? ThemeMode.dark : ThemeMode.light,
         theme: AppTheme.lightTheme(),

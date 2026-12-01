@@ -4,6 +4,7 @@ import '../../core/constants.dart';
 import '../../data/repositories/suite_repository.dart';
 import '../../data/services/app_installer_service.dart';
 import '../../data/services/local_app_registry.dart';
+import '../../domain/models/dependency_info.dart';
 import '../../domain/models/network_adapter_option.dart';
 import '../../domain/models/release_info.dart';
 import '../../domain/models/suite_app.dart';
@@ -33,8 +34,15 @@ class LauncherViewModel extends ChangeNotifier {
   List<NetworkAdapterOption> _adapters = [];
   NetworkAdapterOption? _selectedAdapter;
   bool _hasUserSelectedAdapter = false;
+  bool _isDemoMode = false;
+  List<SuiteApp>? _preDemoApps;
+  List<NetworkAdapterOption>? _preDemoAdapters;
+  NetworkAdapterOption? _preDemoSelectedAdapter;
+  bool _preDemoShowUnreleased = false;
+  int _preDemoTabIndex = 0;
 
   List<SuiteApp> get apps => _apps;
+  bool get isDemoMode => _isDemoMode;
   bool get isLoading => _isLoading;
   String get searchQuery => _searchQuery;
   String? get selectedCategory => _selectedCategory;
@@ -152,6 +160,7 @@ class LauncherViewModel extends ChangeNotifier {
         ? discoverFn()
         : NetworkAdapterOption.discoverAdapters());
     if (_disposed) return;
+    if (_disposed || _isDemoMode) return;
     _adapters = list;
     if (_selectedAdapter != null) {
       if (!_adapters.contains(_selectedAdapter)) {
@@ -163,6 +172,143 @@ class LauncherViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Populates realistic in-memory demo apps and adapters without touching disk.
+  void startDemoMode() {
+    if (_isDemoMode || isDownloading) return;
+    _preDemoApps = List<SuiteApp>.from(_apps);
+    _preDemoAdapters = List<NetworkAdapterOption>.from(_adapters);
+    _preDemoSelectedAdapter = _selectedAdapter;
+    _preDemoShowUnreleased = _showUnreleased;
+    _preDemoTabIndex = _selectedTabIndex;
+
+    _isDemoMode = true;
+    _isLoading = false;
+    _errorMessage = null;
+    _searchQuery = '';
+    _selectedCategory = null;
+    _selectedTabIndex = 0;
+
+    final now = DateTime.now();
+    ReleaseInfo demoRelease(String tag) => ReleaseInfo(
+          tagName: tag,
+          name: tag,
+          publishedAt: now,
+          body: 'Demo release notes',
+          assets: const [],
+        );
+
+    final demoApps = <SuiteApp>[];
+    for (final def in SuiteConstants.catalog) {
+      switch (def.id) {
+        case 'show-scout':
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.installed,
+              isPublic: true,
+              installedVersion: 'v0.6.0.Beta',
+              latestRelease: demoRelease('v0.6.0.Beta'),
+              executablePath: '/demo/show_scout',
+              isRunning: true,
+              manualPdfUrl: def.defaultManualUrl,
+            ),
+          );
+          break;
+        case 'arp-scout':
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.updateAvailable,
+              isPublic: true,
+              installedVersion: 'v0.8.2.Beta',
+              latestRelease: demoRelease('v0.9.0.Beta'),
+              executablePath: '/demo/arp_scout',
+              manualPdfUrl: def.defaultManualUrl,
+            ),
+          );
+          break;
+        case 'net-design':
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.installed,
+              isPublic: true,
+              installedVersion: 'v0.7.5.Beta',
+              latestRelease: demoRelease('v0.7.5.Beta'),
+              executablePath: '/demo/net_design',
+              manualPdfUrl: def.defaultManualUrl,
+            ),
+          );
+          break;
+        case 'tshark-interface':
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.notInstalled,
+              isPublic: true,
+              latestRelease: demoRelease('v0.7.0.Beta'),
+              dependencyInfo: const DependencyInfo(
+                id: 'tshark',
+                name: 'Wireshark / TShark',
+                isInstalled: false,
+                installCommand: 'winget install -e --id WiresharkFoundation.Wireshark',
+              ),
+            ),
+          );
+          break;
+        case 'packet-scout':
+        case 'socket-scout':
+        case 'multicast-scout':
+        case 'syslog-scout':
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.installed,
+              isPublic: true,
+              installedVersion: 'v0.8.0.Beta',
+              latestRelease: demoRelease('v0.8.0.Beta'),
+              executablePath: '/demo/${def.defaultExecutableName}',
+            ),
+          );
+          break;
+        default:
+          demoApps.add(
+            SuiteApp(
+              definition: def,
+              status: AppStatus.notInstalled,
+              isPublic: true,
+              latestRelease: demoRelease('v0.6.5.Beta'),
+            ),
+          );
+      }
+    }
+
+    _apps = demoApps;
+    _adapters = const [
+      NetworkAdapterOption(name: 'Ethernet (AV Mgmt)', ipAddress: '10.10.20.45'),
+      NetworkAdapterOption(name: 'Wi-Fi (Production)', ipAddress: '192.168.50.102'),
+    ];
+    _selectedAdapter = _adapters.first;
+    _safeNotify();
+  }
+
+  /// Exits Demo Mode and restores the real application and adapter state.
+  void endDemoMode() {
+    if (!_isDemoMode) return;
+    _isDemoMode = false;
+    _apps = _preDemoApps ?? [];
+    _adapters = _preDemoAdapters ?? [];
+    _selectedAdapter = _preDemoSelectedAdapter;
+    _showUnreleased = _preDemoShowUnreleased;
+    _selectedTabIndex = _preDemoTabIndex;
+    _preDemoApps = null;
+    _preDemoAdapters = null;
+    _preDemoSelectedAdapter = null;
+    _searchQuery = '';
+    _selectedCategory = null;
+    _safeNotify();
+  }
+
   void toggleShowUnreleased() {
     if (isDownloading) return;
     _showUnreleased = !_showUnreleased;
@@ -170,6 +316,7 @@ class LauncherViewModel extends ChangeNotifier {
   }
 
   Future<void> loadApps({bool forceRefresh = false}) async {
+    if (_isDemoMode) return;
     _isLoading = true;
     _errorMessage = null;
     _safeNotify();

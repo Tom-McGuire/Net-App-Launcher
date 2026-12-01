@@ -2,10 +2,13 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/app_theme.dart';
+import '../../core/constants.dart';
 import '../../domain/models/network_adapter_option.dart';
 import '../view_models/device_manager_view_model.dart';
 import '../view_models/launcher_view_model.dart';
+import '../widgets/guided_tour_overlay.dart';
 import 'apps/apps_dashboard_view.dart';
 import 'devices/device_manager_view.dart';
 import 'launcher_self_update_dialog.dart';
@@ -19,6 +22,15 @@ class LauncherMainScreen extends StatefulWidget {
 
 class _LauncherMainScreenState extends State<LauncherMainScreen>
     with WidgetsBindingObserver {
+  static final Uri _userManualUri = Uri.parse(
+    'https://github.com/${SuiteConstants.defaultGithubOwner}/${SuiteConstants.launcherRepoName}/blob/main/USER_MANUAL.pdf',
+  );
+
+  final GlobalKey _navTabsKey = GlobalKey();
+  final GlobalKey _interfaceSelectorKey = GlobalKey();
+  final GlobalKey _storeWorkspaceKey = GlobalKey();
+  final GlobalKey _devicesWorkspaceKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -39,6 +51,40 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
     await db.setThemeMode(AppTheme.isDark ? 'light' : 'dark');
   }
 
+  Future<void> _openUserManual(BuildContext context) async {
+    try {
+      final ok = await launchUrl(
+        _userManualUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!ok && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open $_userManualUri in browser.'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open $_userManualUri in browser.'),
+          ),
+        );
+      }
+    }
+  }
+
+  void _startDemoWalkthrough() {
+    context.read<LauncherViewModel>().startDemoMode();
+    context.read<DeviceManagerViewModel>().startDemoMode();
+  }
+
+  void _endDemoWalkthrough() {
+    context.read<LauncherViewModel>().endDemoMode();
+    context.read<DeviceManagerViewModel>().endDemoMode();
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() async {
     // Graceful desktop exit handler
@@ -50,7 +96,42 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
     final launcherVm = context.watch<LauncherViewModel>();
     final deviceVm = context.watch<DeviceManagerViewModel>();
 
-    return Scaffold(
+    final tourSteps = [
+      GuidedTourStep(
+        targetKey: _navTabsKey,
+        title: 'Top Navigation Tabs',
+        description:
+            'Switch between the Scout Store (with live update badges) and the Shared Devices inventory synchronized across all Scout apps.',
+        onStepEnter: () => launcherVm.switchTab(0),
+      ),
+      GuidedTourStep(
+        targetKey: _interfaceSelectorKey,
+        title: 'Default Network Interface Selector',
+        description:
+            'Choose your Management or AV network interface once. Scout Launcher passes --adapter-ip and --adapter-name automatically to every app you launch.',
+        onStepEnter: () => launcherVm.switchTab(0),
+      ),
+      GuidedTourStep(
+        targetKey: _storeWorkspaceKey,
+        title: 'Suite Application Cards & Dependency Checks',
+        description:
+            'Install, update, launch, stop, and download PDF manuals for every Scout tool. Missing external tools like Wireshark/TShark or iPerf3 are flagged automatically.',
+        onStepEnter: () => launcherVm.switchTab(0),
+      ),
+      GuidedTourStep(
+        targetKey: _devicesWorkspaceKey,
+        title: 'Shared Device Inventory & Batch Management',
+        description:
+            'Assign friendly names, custom categories, and notes to MAC addresses once—every Scout app reads and updates this shared SQLite database live.',
+        onStepEnter: () => launcherVm.switchTab(1),
+      ),
+    ];
+
+    return GuidedTourOverlay(
+      isActive: launcherVm.isDemoMode,
+      steps: tourSteps,
+      onFinish: _endDemoWalkthrough,
+      child: Scaffold(
       backgroundColor: AppTheme.scaffoldBackground,
       body: Column(
         children: [
@@ -95,7 +176,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'NETWORK SUITE LAUNCHER',
+                        'SCOUT LAUNCHER',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
@@ -117,30 +198,37 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                 const SizedBox(width: 16),
 
                 // Navigation Tabs
-                _buildNavTab(
-                  index: 0,
-                  label: 'Store',
-                  icon: Icons.apps,
-                  badgeCount: launcherVm.apps.where((a) => a.hasUpdate).length,
-                  badgeColor: AppTheme.warning,
-                  isSelected: launcherVm.selectedTabIndex == 0,
-                  onTap: () => launcherVm.switchTab(0),
-                ),
-                const SizedBox(width: 8),
-                _buildNavTab(
-                  index: 1,
-                  label: 'Shared Devices',
-                  icon: Icons.devices,
-                  badgeCount: deviceVm.totalCount,
-                  badgeColor: AppTheme.primaryAccent,
-                  isSelected: launcherVm.selectedTabIndex == 1,
-                  onTap: () => launcherVm.switchTab(1),
+                Row(
+                  key: _navTabsKey,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildNavTab(
+                      index: 0,
+                      label: 'Store',
+                      icon: Icons.apps,
+                      badgeCount: launcherVm.apps.where((a) => a.hasUpdate).length,
+                      badgeColor: AppTheme.warning,
+                      isSelected: launcherVm.selectedTabIndex == 0,
+                      onTap: () => launcherVm.switchTab(0),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildNavTab(
+                      index: 1,
+                      label: 'Shared Devices',
+                      icon: Icons.devices,
+                      badgeCount: deviceVm.totalCount,
+                      badgeColor: AppTheme.primaryAccent,
+                      isSelected: launcherVm.selectedTabIndex == 1,
+                      onTap: () => launcherVm.switchTab(1),
+                    ),
+                  ],
                 ),
 
                 const Spacer(),
 
                 // Zone 2 Default Network Adapter Selector
                 Row(
+                  key: _interfaceSelectorKey,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
@@ -152,45 +240,51 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: AppTheme.inputFill,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppTheme.border),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<NetworkAdapterOption?>(
-                          value: (launcherVm.selectedAdapter != null &&
-                                  launcherVm.adapters.contains(launcherVm.selectedAdapter))
-                              ? launcherVm.selectedAdapter
-                              : null,
-                          isDense: true,
-                          style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
-                          dropdownColor: AppTheme.inputFill,
-                          onChanged: (val) => launcherVm.setSelectedAdapter(val),
-                          items: [
-                            DropdownMenuItem<NetworkAdapterOption?>(
-                              value: null,
-                              child: Text(
-                                'App Default (None)',
-                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                              ),
-                            ),
-                            ...launcherVm.adapters.map(
-                              (opt) => DropdownMenuItem<NetworkAdapterOption?>(
-                                value: opt,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: Container(
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.inputFill,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.border),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<NetworkAdapterOption?>(
+                            value: (launcherVm.selectedAdapter != null &&
+                                    launcherVm.adapters.contains(launcherVm.selectedAdapter))
+                                ? launcherVm.selectedAdapter
+                                : null,
+                            isDense: true,
+                            isExpanded: true,
+                            style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+                            dropdownColor: AppTheme.inputFill,
+                            onChanged: (val) => launcherVm.setSelectedAdapter(val),
+                            items: [
+                              DropdownMenuItem<NetworkAdapterOption?>(
+                                value: null,
                                 child: Text(
-                                  opt.displayLabel,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontFamily: 'Consolas',
+                                  'App Default (None)',
+                                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              ...launcherVm.adapters.map(
+                                (opt) => DropdownMenuItem<NetworkAdapterOption?>(
+                                  value: opt,
+                                  child: Text(
+                                    opt.displayLabel,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontFamily: 'Consolas',
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -273,15 +367,64 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     ),
                   ],
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
 
-                // Header Info
-                Text(
-                  'GitHub: Tom-McGuire',
-                  style: TextStyle(
-                    fontFamily: 'Consolas',
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
+                // Demo Spotlight Walkthrough toggle (Zone 4)
+                OutlinedButton.icon(
+                  key: const Key('demo_walkthrough_button'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: launcherVm.isDemoMode
+                        ? const Color(0xFFF59E0B)
+                        : AppTheme.textPrimary,
+                    side: BorderSide(
+                      color: launcherVm.isDemoMode
+                          ? const Color(0xFFF59E0B)
+                          : AppTheme.border,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  icon: Icon(
+                    launcherVm.isDemoMode
+                        ? Icons.stop_circle_outlined
+                        : Icons.play_circle_outline,
+                    size: 15,
+                    color: launcherVm.isDemoMode
+                        ? const Color(0xFFF59E0B)
+                        : AppTheme.primaryAccent,
+                  ),
+                  label: Text(
+                    launcherVm.isDemoMode ? 'Exit Demo' : 'Demo',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: launcherVm.isDownloading
+                      ? null
+                      : () {
+                          if (launcherVm.isDemoMode) {
+                            _endDemoWalkthrough();
+                          } else {
+                            _startDemoWalkthrough();
+                          }
+                        },
+                ),
+                const SizedBox(width: 4),
+
+                // User Manual (PDF) Help link
+                SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: IconButton(
+                    key: const Key('user_manual_help_button'),
+                    icon: const Icon(Icons.help_outline, size: 17),
+                    padding: EdgeInsets.zero,
+                    tooltip: 'User Manual (PDF)',
+                    onPressed: () => _openUserManual(context),
                   ),
                 ),
               ],
@@ -330,13 +473,20 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
           Expanded(
             child: IndexedStack(
               index: launcherVm.selectedTabIndex,
-              children: const [
-                AppsDashboardView(),
-                DeviceManagerView(),
+              children: [
+                KeyedSubtree(
+                  key: _storeWorkspaceKey,
+                  child: const AppsDashboardView(),
+                ),
+                KeyedSubtree(
+                  key: _devicesWorkspaceKey,
+                  child: const DeviceManagerView(),
+                ),
               ],
             ),
           ),
         ],
+      ),
       ),
     );
   }

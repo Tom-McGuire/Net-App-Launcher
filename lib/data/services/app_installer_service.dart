@@ -163,7 +163,7 @@ class AppInstallerService {
     cancelToken?.throwIfCancelled();
 
     final request = http.Request('GET', Uri.parse(url));
-    request.headers['User-Agent'] = 'NetworkSuiteLauncher/1.0.0';
+    request.headers['User-Agent'] = 'ScoutLauncher/1.0';
     final response = await client.send(request).timeout(
           connectTimeout,
           onTimeout: () => throw TimeoutException(

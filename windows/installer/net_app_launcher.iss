@@ -1,15 +1,15 @@
 ; Script generated for Inno Setup (6.x or newer)
-; Network Suite Launcher Installer & Auto-Updater Script
+; Scout Launcher Installer & Auto-Updater Script
 ; Author: Tom McGuire (io.github.tommcguire)
 
 #ifndef AppVersion
-  #define AppVersion "0.8.1.Beta"
+  #define AppVersion "0.9.1.Beta"
 #endif
 
-#define MyAppName "Network Suite Launcher"
+#define MyAppName "Scout Launcher"
 #define MyAppPublisher "Tom McGuire"
-#define MyAppURL "https://github.com/Tom-McGuire/Net-App-Launcher"
-#define MyAppExeName "net_app_launcher.exe"
+#define MyAppURL "https://github.com/Tom-McGuire/Scout-Launcher"
+#define MyAppExeName "scout_launcher.exe"
 #define MyAppId "{{C24B2B0A-272E-495B-883F-8C7F7D2C021E}}"
 
 [Setup]
@@ -23,14 +23,14 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
-; Install per-user by default in %LOCALAPPDATA%\Programs\NetworkSuiteLauncher (no admin rights or UAC elevation needed)
-DefaultDirName={localappdata}\Programs\NetworkSuiteLauncher
+; Install per-user by default in %LOCALAPPDATA%\Programs\ScoutLauncher (no admin rights or UAC elevation needed)
+DefaultDirName={localappdata}\Programs\ScoutLauncher
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 
 ; Output file configuration
 OutputDir=..\..
-OutputBaseFilename=NetworkSuiteLauncher_windows_x64_Setup
+OutputBaseFilename=ScoutLauncher_windows_x64_Setup
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 

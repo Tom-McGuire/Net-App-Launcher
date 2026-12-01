@@ -199,7 +199,7 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Network Suite Launcher Update',
+                          'Scout Launcher Update',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,

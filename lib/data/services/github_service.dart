@@ -141,7 +141,7 @@ class GitHubService {
   Map<String, String> _buildHeaders() {
     final headers = {
       'Accept': 'application/vnd.github.v3+json',
-      'User-Agent': 'NetworkSuiteLauncher/1.0.0',
+      'User-Agent': 'ScoutLauncher/1.0',
     };
     if (personalAccessToken != null && personalAccessToken!.trim().isNotEmpty) {
       headers['Authorization'] = 'Bearer ${personalAccessToken!.trim()}';
