@@ -766,7 +766,10 @@ void main() {
     });
 
     test('SharedDeviceDatabase theme mode defaults to dark and persists changes', () async {
-      final db = SharedDeviceDatabase(customDb: sqlite3.openInMemory());
+      final db = SharedDeviceDatabase(
+        customDb: sqlite3.openInMemory(),
+        notifyThrottleDuration: Duration.zero,
+      );
       expect(await db.getThemeMode(), 'dark');
 
       var notifications = 0;
@@ -774,6 +777,7 @@ void main() {
 
       await db.setThemeMode('light');
       expect(await db.getThemeMode(), 'light');
+      await Future<void>.delayed(Duration.zero);
       await db.setThemeMode('dark');
       expect(await db.getThemeMode(), 'dark');
       await Future<void>.delayed(Duration.zero);

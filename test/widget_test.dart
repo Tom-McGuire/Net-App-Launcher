@@ -32,7 +32,7 @@ void main() {
   late SharedDeviceDatabase db;
 
   setUp(() async {
-    db = SharedDeviceDatabase();
+    db = SharedDeviceDatabase(notifyThrottleDuration: Duration.zero);
     await db.init(dbPath: ':memory:');
   });
 

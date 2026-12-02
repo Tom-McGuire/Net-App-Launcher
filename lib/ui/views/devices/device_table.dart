@@ -366,7 +366,7 @@ class DeviceTable extends StatelessWidget {
             SizedBox(
               width: 150,
               child: Text(
-                dateFormat.format(device.updatedAt),
+                dateFormat.format(device.updatedAt.toLocal()),
                 style: TextStyle(
                   fontFamily: 'Consolas',
                   fontSize: 11,
