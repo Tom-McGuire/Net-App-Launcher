@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.9.2.Beta',
+    defaultValue: 'v0.9.3.Beta',
   );
   static const String launcherRepoName = 'Scout-Launcher';
   static const String legacyLauncherRepoName = 'Net-App-Launcher';
@@ -154,6 +154,15 @@ class SuiteConstants {
       category: 'Monitoring & AV',
       summary: 'Live production & AV network health monitor with SNMPv2c switch telemetry, Syslog correlation, and baseline diffing.',
       icon: Icons.monitor_heart,
+    ),
+    AppCatalogDefinition(
+      id: 'power-scout',
+      name: 'Power Scout',
+      repoName: 'Power-Scout',
+      defaultExecutableName: 'power_scout',
+      category: 'Power & Telemetry',
+      summary: 'Fluke power quality and troubleshooting analyzer for voltage, harmonics, load profiling, and event diagnostics.',
+      icon: Icons.bolt,
     ),
   ];
 }
