@@ -200,7 +200,7 @@ class DeviceManagerViewModel extends ChangeNotifier {
         vendor: 'Cisco Systems',
         deviceType: 'router',
         notes: 'Production WAN & Management Gateway',
-        sourceApp: 'Net-Route-Scout',
+        sourceApp: 'Route-Scout',
         createdAt: now.subtract(const Duration(days: 7)),
         updatedAt: now.subtract(const Duration(hours: 1)),
       ),

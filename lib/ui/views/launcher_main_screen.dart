@@ -427,6 +427,27 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     onPressed: () => _openUserManual(context),
                   ),
                 ),
+                const SizedBox(width: 8),
+
+                // Current Launcher Version Tag
+                Container(
+                  key: const Key('launcher_version_tag'),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceHighest,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: AppTheme.border),
+                  ),
+                  child: Text(
+                    SuiteConstants.currentVersion,
+                    style: TextStyle(
+                      fontFamily: 'Consolas',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

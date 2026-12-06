@@ -1329,10 +1329,10 @@ void main() {
       expect(vm.availableCategories.contains('All'), isTrue);
 
       // Filtering by category
-      vm.setSelectedCategory('Discovery & L2');
-      expect(vm.selectedCategory, 'Discovery & L2');
+      vm.setSelectedCategory('Discovery & Topology');
+      expect(vm.selectedCategory, 'Discovery & Topology');
       for (final a in vm.filteredApps) {
-        expect(a.category, 'Discovery & L2');
+        expect(a.category, 'Discovery & Topology');
       }
 
       vm.setSelectedCategory('All');
@@ -1365,13 +1365,15 @@ void main() {
       } catch (_) {}
     });
 
-    test('catalog includes all 5 rebranded Scout apps with legacy metadata', () {
+    test('catalog includes all 7 rebranded Scout apps with legacy metadata', () {
       final expected = {
         'packet-scout': ('Packet-Inspector', 'packet-inspector', 'packet_inspector'),
         'service-scout': ('Net-Services', 'net-services', 'net_services'),
         'syslog-scout': ('Syslog-Server', 'syslog-server', 'syslog_server'),
         'bench-scout': ('Net-Bench', 'net-bench', 'net_bench'),
         'multicast-scout': ('IGMP-Tester', 'igmp-tester', 'igmp_tester'),
+        'route-scout': ('Net-Route-Scout', 'net-route-scout', 'net_route_scout'),
+        'design-scout': ('Net-Design', 'net-design', 'net_design'),
       };
 
       for (final entry in expected.entries) {

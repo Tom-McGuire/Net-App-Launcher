@@ -140,6 +140,7 @@ void main() {
     expect(find.byTooltip('Refresh Network Interfaces'), findsOneWidget);
     expect(find.byTooltip('User Manual (PDF)'), findsOneWidget);
     expect(find.text('Demo'), findsOneWidget);
+    expect(find.text(SuiteConstants.currentVersion), findsOneWidget);
 
     // Switch to Shared Devices tab
     await tester.tap(find.text('Shared Devices'));

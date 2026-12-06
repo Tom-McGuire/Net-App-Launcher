@@ -227,7 +227,7 @@ class LauncherViewModel extends ChangeNotifier {
             ),
           );
           break;
-        case 'net-design':
+        case 'design-scout':
           demoApps.add(
             SuiteApp(
               definition: def,
@@ -235,7 +235,7 @@ class LauncherViewModel extends ChangeNotifier {
               isPublic: true,
               installedVersion: 'v0.7.5.Beta',
               latestRelease: demoRelease('v0.7.5.Beta'),
-              executablePath: '/demo/net_design',
+              executablePath: '/demo/design_scout',
               manualPdfUrl: def.defaultManualUrl,
             ),
           );
