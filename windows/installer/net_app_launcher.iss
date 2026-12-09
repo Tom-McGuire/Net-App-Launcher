@@ -26,6 +26,8 @@ AppUpdatesURL={#MyAppURL}
 ; Supports both per-user (%LOCALAPPDATA%\Programs\ScoutLauncher, no admin required)
 ; and all-users (C:\Program Files\ScoutLauncher, admin UAC) installs via Inno Setup's
 ; Select Install Mode dialog ({autopf} resolves automatically based on chosen mode).
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={autopf}\ScoutLauncher
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
