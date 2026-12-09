@@ -67,7 +67,7 @@ Even if this Launcher application is never installed or opened, any suite applic
 The launcher provides automated native installers and self-updating across desktop platforms:
 
 - **Windows**:
-  - **Installer (`ScoutLauncher_windows_x64_Setup.exe`)**: Installs to `%LOCALAPPDATA%\Programs\ScoutLauncher` without requiring administrator privileges or UAC elevation. Automatically creates Start Menu and Desktop shortcuts and registers in Windows Add/Remove Programs.
+  - **Installer (`ScoutLauncher_windows_x64_Setup.exe`)**: Offers a choice between per-user install (`%LOCALAPPDATA%\Programs\ScoutLauncher`, no admin rights required) or all-users install (`C:\Program Files\ScoutLauncher`, requires administrator privileges). Automatically creates Start Menu and Desktop shortcuts and registers in Windows Add/Remove Programs.
   - **In-App Auto-Update**: When a new version is released, clicking **"Install & Update"** downloads the setup package, runs it silently with `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`, and re-launches the updated application automatically.
   - **Portable Archive (`NetworkSuiteLauncher_windows_x64.zip`)**: Available for standalone or portable drive usage.
 

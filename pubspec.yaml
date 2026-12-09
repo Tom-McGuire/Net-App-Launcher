@@ -2,7 +2,7 @@ name: scout_launcher
 description: "Scout Launcher and Shared Device Identity Manager desktop application."
 publish_to: 'none'
 
-version: 0.9.4-beta+1
+version: 0.9.5-beta+1
 
 environment:
   sdk: ^3.11.0
@@ -17,7 +17,6 @@ dependencies:
       url: https://github.com/Tom-McGuire/network-suite-shared.git
       ref: v1.1.0
 
-  cupertino_icons: ^1.0.8
   provider: ^6.1.5+1
   http: ^1.2.2
   archive: ^4.0.2

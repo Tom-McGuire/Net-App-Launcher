@@ -23,10 +23,13 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
-; Install per-user by default in %LOCALAPPDATA%\Programs\ScoutLauncher (no admin rights or UAC elevation needed)
-DefaultDirName={localappdata}\Programs\ScoutLauncher
+; Supports both per-user (%LOCALAPPDATA%\Programs\ScoutLauncher, no admin required)
+; and all-users (C:\Program Files\ScoutLauncher, admin UAC) installs via Inno Setup's
+; Select Install Mode dialog ({autopf} resolves automatically based on chosen mode).
+DefaultDirName={autopf}\ScoutLauncher
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
 
 ; Output file configuration
 OutputDir=..\..
@@ -61,8 +64,8 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFile
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppExeName}"
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifnotsilent runasoriginaluser; Check: ShouldRelaunchAfterSilentUpdate
 
 [Code]
 function ShouldRelaunchAfterSilentUpdate: Boolean;

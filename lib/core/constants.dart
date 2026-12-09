@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.9.4.Beta',
+    defaultValue: 'v0.9.5.Beta',
   );
   static const String launcherRepoName = 'Scout-Launcher';
   static const String legacyLauncherRepoName = 'Net-App-Launcher';

@@ -234,7 +234,7 @@ class LauncherSelfUpdateService {
         filePath: filePath,
         action: SelfUpdateLaunchAction.macOsDiskImageOpened,
         statusMessage:
-            'Disk image mounted. Drag Network Suite Launcher to your Applications folder.',
+            'Disk image mounted. Drag Scout Launcher to your Applications folder.',
       );
     } else if (Platform.isLinux && lowerName.endsWith('.deb')) {
       onStatusUpdate?.call('Opening package installer...');
