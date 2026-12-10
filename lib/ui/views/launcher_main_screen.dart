@@ -7,11 +7,13 @@ import '../../../core/app_theme.dart';
 import '../../core/constants.dart';
 import '../../domain/models/network_adapter_option.dart';
 import '../view_models/device_manager_view_model.dart';
+import '../view_models/fixture_power_library_view_model.dart';
 import '../view_models/launcher_view_model.dart';
 import '../widgets/guided_tour_overlay.dart';
 import 'apps/apps_dashboard_view.dart';
 import 'devices/device_manager_view.dart';
 import 'launcher_self_update_dialog.dart';
+import 'power/power_library_view.dart';
 
 class LauncherMainScreen extends StatefulWidget {
   const LauncherMainScreen({super.key});
@@ -30,6 +32,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
   final GlobalKey _interfaceSelectorKey = GlobalKey();
   final GlobalKey _storeWorkspaceKey = GlobalKey();
   final GlobalKey _devicesWorkspaceKey = GlobalKey();
+  final GlobalKey _powerWorkspaceKey = GlobalKey();
 
   @override
   void initState() {
@@ -78,11 +81,13 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
   void _startDemoWalkthrough() {
     context.read<LauncherViewModel>().startDemoMode();
     context.read<DeviceManagerViewModel>().startDemoMode();
+    context.read<FixturePowerLibraryViewModel>().startDemoMode();
   }
 
   void _endDemoWalkthrough() {
     context.read<LauncherViewModel>().endDemoMode();
     context.read<DeviceManagerViewModel>().endDemoMode();
+    context.read<FixturePowerLibraryViewModel>().endDemoMode();
   }
 
   @override
@@ -95,13 +100,14 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
   Widget build(BuildContext context) {
     final launcherVm = context.watch<LauncherViewModel>();
     final deviceVm = context.watch<DeviceManagerViewModel>();
+    final powerVm = context.watch<FixturePowerLibraryViewModel>();
 
     final tourSteps = [
       GuidedTourStep(
         targetKey: _navTabsKey,
         title: 'Top Navigation Tabs',
         description:
-            'Switch between the Scout Store (with live update badges) and the Shared Devices inventory synchronized across all Scout apps.',
+            'Switch between the Scout Store, the Shared Devices inventory, and the Fixture Power Library synchronized across all Scout apps.',
         onStepEnter: () => launcherVm.switchTab(0),
       ),
       GuidedTourStep(
@@ -125,6 +131,13 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
             'Assign friendly names, custom categories, and notes to MAC addresses once—every Scout app reads and updates this shared SQLite database live.',
         onStepEnter: () => launcherVm.switchTab(1),
       ),
+      GuidedTourStep(
+        targetKey: _powerWorkspaceKey,
+        title: 'Shared Fixture Power Library (fixture_power.db)',
+        description:
+            'Browse steady-state and inrush telemetry captured by Power Scout, inspect 50 ms decay envelopes, edit metadata non-destructively, and run Smart Merge imports.',
+        onStepEnter: () => launcherVm.switchTab(2),
+      ),
     ];
 
     return GuidedTourOverlay(
@@ -138,7 +151,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
           // 1. TOP CONTROL BAR (Tier 1)
           Container(
             height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: AppTheme.surface,
               border: Border(bottom: BorderSide(color: AppTheme.border)),
@@ -150,24 +163,24 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                   borderRadius: BorderRadius.circular(8),
                   child: Image.asset(
                     'assets/icons/app_icon.png',
-                    width: 32,
-                    height: 32,
+                    width: 28,
+                    height: 28,
                     fit: BoxFit.contain,
                     errorBuilder: (_, _, _) => Container(
-                      padding: const EdgeInsets.all(6),
+                      padding: const EdgeInsets.all(5),
                       decoration: BoxDecoration(
                         color: AppTheme.primaryAccent.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Icon(
                         Icons.rocket_launch,
-                        size: 20,
+                        size: 16,
                         color: AppTheme.primaryAccent,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
 
                 // Title & Subtitle
                 Flexible(
@@ -178,16 +191,16 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                       Text(
                         'SCOUT LAUNCHER',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
+                          letterSpacing: 0.4,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'Desktop Store & Shared Device Inventory',
+                        'Store & Shared DBs',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 9.5,
                           color: AppTheme.textSecondary,
                         ),
                         overflow: TextOverflow.ellipsis,
@@ -195,7 +208,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     ],
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 8),
 
                 // Navigation Tabs
                 Row(
@@ -206,12 +219,13 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                       index: 0,
                       label: 'Store',
                       icon: Icons.apps,
-                      badgeCount: launcherVm.apps.where((a) => a.hasUpdate).length,
+                      badgeCount:
+                          launcherVm.apps.where((a) => a.hasUpdate).length,
                       badgeColor: AppTheme.warning,
                       isSelected: launcherVm.selectedTabIndex == 0,
                       onTap: () => launcherVm.switchTab(0),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
                     _buildNavTab(
                       index: 1,
                       label: 'Shared Devices',
@@ -220,6 +234,16 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                       badgeColor: AppTheme.primaryAccent,
                       isSelected: launcherVm.selectedTabIndex == 1,
                       onTap: () => launcherVm.switchTab(1),
+                    ),
+                    const SizedBox(width: 4),
+                    _buildNavTab(
+                      index: 2,
+                      label: 'Power Library',
+                      icon: Icons.bolt,
+                      badgeCount: powerVm.totalCount,
+                      badgeColor: AppTheme.warning,
+                      isSelected: launcherVm.selectedTabIndex == 2,
+                      onTap: () => launcherVm.switchTab(2),
                     ),
                   ],
                 ),
@@ -234,14 +258,14 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     Text(
                       'Interface:',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: AppTheme.textSecondary,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 200),
+                      constraints: const BoxConstraints(maxWidth: 125),
                       child: Container(
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -302,7 +326,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                   ],
                 ),
 
-                const SizedBox(width: 16),
+                const SizedBox(width: 8),
 
                 // Self-Update notification pill (if newer launcher release exists on GitHub)
                 if (launcherVm.isLauncherUpdateAvailable) ...[
@@ -317,7 +341,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     },
                     borderRadius: BorderRadius.circular(4),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppTheme.warning.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(4),
@@ -327,12 +351,12 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.arrow_circle_up, size: 13, color: AppTheme.warning),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 4),
                           Text(
-                            'Launcher ${launcherVm.launcherSelfUpdate!.tagName} Available',
+                            'Update ${launcherVm.launcherSelfUpdate!.tagName}',
                             style: TextStyle(
                               fontFamily: 'Consolas',
-                              fontSize: 11,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.bold,
                               color: AppTheme.warning,
                             ),
@@ -341,7 +365,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                 ],
 
                 // Suite-wide Light / Dark mode toggle (synced via shared DB)
@@ -349,7 +373,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Light Mode',
+                      'Light',
                       style: TextStyle(
                         fontSize: 11,
                         color: AppTheme.isDark
@@ -357,7 +381,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                             : AppTheme.primaryAccent,
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     Switch(
                       key: const Key('theme_toggle_button'),
                       value: !AppTheme.isDark,
@@ -367,7 +391,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                     ),
                   ],
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
 
                 // Demo Spotlight Walkthrough toggle (Zone 4)
                 OutlinedButton.icon(
@@ -503,6 +527,10 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                   key: _devicesWorkspaceKey,
                   child: const DeviceManagerView(),
                 ),
+                KeyedSubtree(
+                  key: _powerWorkspaceKey,
+                  child: const PowerLibraryView(),
+                ),
               ],
             ),
           ),
@@ -525,7 +553,7 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
       onTap: onTap,
       borderRadius: BorderRadius.circular(6),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
           color: isSelected
               ? AppTheme.primaryAccent.withValues(alpha: 0.15)
@@ -540,10 +568,10 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
           children: [
             Icon(
               icon,
-              size: 15,
+              size: 14,
               color: isSelected ? AppTheme.primaryAccent : AppTheme.textSecondary,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(

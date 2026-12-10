@@ -120,50 +120,58 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isActive || widget.steps.isEmpty) {
-      return widget.child;
-    }
+    final active = widget.isActive && widget.steps.isNotEmpty;
 
-    return KeyboardListener(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: (event) {
-        if (event is KeyDownEvent) {
-          if (event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onFinish();
-          } else if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
-              event.logicalKey == LogicalKeyboardKey.enter) {
-            _nextStep();
-          } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-            _prevStep();
-          }
-        }
-      },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final screenSize = Size(constraints.maxWidth, constraints.maxHeight);
-          final step = widget.steps[_currentIndex];
-          final isLast = _currentIndex == widget.steps.length - 1;
+    return Stack(
+      children: [
+        widget.child,
+        if (active)
+          Positioned.fill(
+            child: KeyboardListener(
+              focusNode: _focusNode,
+              autofocus: true,
+              onKeyEvent: (event) {
+                if (event is KeyDownEvent) {
+                  if (event.logicalKey == LogicalKeyboardKey.escape) {
+                    widget.onFinish();
+                  } else if (event.logicalKey ==
+                          LogicalKeyboardKey.arrowRight ||
+                      event.logicalKey == LogicalKeyboardKey.enter) {
+                    _nextStep();
+                  } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                    _prevStep();
+                  }
+                }
+              },
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final screenSize =
+                      Size(constraints.maxWidth, constraints.maxHeight);
+                  final step = widget.steps[_currentIndex];
+                  final isLast = _currentIndex == widget.steps.length - 1;
 
-          return Stack(
-            children: [
-              widget.child,
-              // Dimmed Spotlight Cutout Layer
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {}, // Block stray clicks outside controls
-                  child: CustomPaint(
-                    painter: _SpotlightPainter(targetRect: _targetRect),
-                  ),
-                ),
+                  return Stack(
+                    children: [
+                      // Dimmed Spotlight Cutout Layer
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {}, // Block stray clicks outside controls
+                          child: CustomPaint(
+                            painter:
+                                _SpotlightPainter(targetRect: _targetRect),
+                          ),
+                        ),
+                      ),
+                      // Floating Tooltip Card
+                      _buildTooltipCard(screenSize, step, isLast),
+                    ],
+                  );
+                },
               ),
-              // Floating Tooltip Card
-              _buildTooltipCard(screenSize, step, isLast),
-            ],
-          );
-        },
-      ),
+            ),
+          ),
+      ],
     );
   }
 

@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scout_launcher/core/app_theme.dart';
 import 'package:scout_launcher/core/constants.dart';
 import 'package:scout_launcher/data/repositories/device_repository.dart';
+import 'package:scout_launcher/data/repositories/fixture_power_repository.dart';
 import 'package:scout_launcher/domain/models/release_info.dart';
 import 'package:scout_launcher/domain/models/suite_app.dart';
 import 'package:scout_launcher/main.dart';
 import 'package:scout_launcher/ui/view_models/device_manager_view_model.dart';
+import 'package:scout_launcher/ui/view_models/fixture_power_library_view_model.dart';
 import 'package:scout_launcher/ui/view_models/launcher_view_model.dart';
 import 'package:scout_launcher/ui/views/apps/app_card_item.dart';
 import 'package:scout_launcher/ui/views/apps/app_details_dialog.dart';
@@ -15,6 +17,8 @@ import 'package:scout_launcher/ui/views/devices/create_category_dialog.dart';
 import 'package:scout_launcher/ui/views/devices/device_manager_view.dart';
 import 'package:scout_launcher/ui/views/devices/edit_device_dialog.dart';
 import 'package:scout_launcher/ui/views/launcher_self_update_dialog.dart';
+import 'package:scout_launcher/ui/views/power/fixture_import_preview_dialog.dart';
+import 'package:scout_launcher/ui/views/power/power_library_view.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
 import 'package:provider/provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -30,14 +34,18 @@ class MockLauncherViewModel extends LauncherViewModel {
 
 void main() {
   late SharedDeviceDatabase db;
+  late SharedFixturePowerDatabase powerDb;
 
   setUp(() async {
     db = SharedDeviceDatabase(notifyThrottleDuration: Duration.zero);
     await db.init(dbPath: ':memory:');
+    powerDb = SharedFixturePowerDatabase(notifyThrottleDuration: Duration.zero);
+    await powerDb.init(dbPath: ':memory:');
   });
 
   tearDown(() {
     db.close();
+    powerDb.close();
   });
 
   group('Light & dark mode sync', () {
@@ -58,6 +66,9 @@ void main() {
           launcherViewModel: MockLauncherViewModel(),
           deviceManagerViewModel:
               DeviceManagerViewModel(repository: DeviceRepository(database: db)),
+          fixturePowerLibraryViewModel: FixturePowerLibraryViewModel(
+            repository: FixturePowerRepository(database: powerDb),
+          ),
           database: db,
         ),
       );
@@ -99,6 +110,9 @@ void main() {
           launcherViewModel: MockLauncherViewModel(),
           deviceManagerViewModel:
               DeviceManagerViewModel(repository: DeviceRepository(database: db)),
+          fixturePowerLibraryViewModel: FixturePowerLibraryViewModel(
+            repository: FixturePowerRepository(database: powerDb),
+          ),
           database: db,
         ),
       );
@@ -121,12 +135,17 @@ void main() {
     });
 
     final deviceVm = DeviceManagerViewModel(repository: DeviceRepository(database: db));
+    final powerVm = FixturePowerLibraryViewModel(
+      repository: FixturePowerRepository(database: powerDb),
+    );
     final launcherVm = MockLauncherViewModel();
 
     await tester.pumpWidget(
       NetworkSuiteLauncherApp(
         launcherViewModel: launcherVm,
         deviceManagerViewModel: deviceVm,
+        fixturePowerLibraryViewModel: powerVm,
+        database: db,
       ),
     );
     await tester.pump();
@@ -135,6 +154,7 @@ void main() {
     expect(find.text('SCOUT LAUNCHER'), findsOneWidget);
     expect(find.text('Store'), findsOneWidget);
     expect(find.text('Shared Devices'), findsOneWidget);
+    expect(find.text('Power Library'), findsOneWidget);
     expect(find.text('Interface:'), findsOneWidget);
     expect(find.text('App Default (None)'), findsOneWidget);
     expect(find.byTooltip('Refresh Network Interfaces'), findsOneWidget);
@@ -224,19 +244,26 @@ void main() {
     });
 
     final deviceVm = DeviceManagerViewModel(repository: DeviceRepository(database: db));
+    final powerVm = FixturePowerLibraryViewModel(
+      repository: FixturePowerRepository(database: powerDb),
+    );
     final launcherVm = MockLauncherViewModel();
 
     await tester.pumpWidget(
       NetworkSuiteLauncherApp(
         launcherViewModel: launcherVm,
         deviceManagerViewModel: deviceVm,
+        fixturePowerLibraryViewModel: powerVm,
+        database: db,
       ),
     );
     await tester.pump();
 
     expect(launcherVm.isDemoMode, isFalse);
     expect(deviceVm.isDemoMode, isFalse);
+    expect(powerVm.isDemoMode, isFalse);
     expect(db.getDeviceCount(), 0);
+    expect(powerDb.getFixtureCount(), 0);
 
     // Start Demo Walkthrough
     await tester.tap(find.byKey(const Key('demo_walkthrough_button')));
@@ -244,30 +271,38 @@ void main() {
 
     expect(launcherVm.isDemoMode, isTrue);
     expect(deviceVm.isDemoMode, isTrue);
+    expect(powerVm.isDemoMode, isTrue);
     expect(launcherVm.apps.isNotEmpty, isTrue);
     expect(deviceVm.devices.length, 6);
-    // Strict DB isolation: real SQLite database must remain untouched
+    expect(powerVm.fixtures.length, 5);
+    // Strict DB isolation: real SQLite databases must remain untouched
     expect(db.getDeviceCount(), 0);
+    expect(powerDb.getFixtureCount(), 0);
 
-    // Step 1 of 4
-    expect(find.text('DEMO WALKTHROUGH • STEP 1 OF 4'), findsOneWidget);
+    // Step 1 of 5
+    expect(find.text('DEMO WALKTHROUGH • STEP 1 OF 5'), findsOneWidget);
     expect(find.text('Top Navigation Tabs'), findsOneWidget);
     expect(find.text('Exit Demo'), findsOneWidget);
 
-    // Advance through steps 2 -> 3 -> 4
+    // Advance through steps 2 -> 3 -> 4 -> 5
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO WALKTHROUGH • STEP 2 OF 4'), findsOneWidget);
+    expect(find.text('DEMO WALKTHROUGH • STEP 2 OF 5'), findsOneWidget);
 
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO WALKTHROUGH • STEP 3 OF 4'), findsOneWidget);
+    expect(find.text('DEMO WALKTHROUGH • STEP 3 OF 5'), findsOneWidget);
 
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO WALKTHROUGH • STEP 4 OF 4'), findsOneWidget);
-    expect(find.text('Finish & Clear'), findsOneWidget);
+    expect(find.text('DEMO WALKTHROUGH • STEP 4 OF 5'), findsOneWidget);
     expect(launcherVm.selectedTabIndex, 1);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO WALKTHROUGH • STEP 5 OF 5'), findsOneWidget);
+    expect(find.text('Finish & Clear'), findsOneWidget);
+    expect(launcherVm.selectedTabIndex, 2);
 
     // Finish & Clear
     await tester.tap(find.text('Finish & Clear'));
@@ -275,8 +310,11 @@ void main() {
 
     expect(launcherVm.isDemoMode, isFalse);
     expect(deviceVm.isDemoMode, isFalse);
+    expect(powerVm.isDemoMode, isFalse);
     expect(deviceVm.devices, isEmpty);
+    expect(powerVm.fixtures, isEmpty);
     expect(db.getDeviceCount(), 0);
+    expect(powerDb.getFixtureCount(), 0);
     expect(find.text('Demo'), findsOneWidget);
   });
 
@@ -724,5 +762,203 @@ void main() {
     expect(find.text('Server Alpha'), findsNothing);
     expect(find.text('Printer Beta'), findsNothing);
     expect(vm.devices.isEmpty, isTrue);
+  });
+
+  group('Fixture Power Library UI (Issue #9)', () {
+    FixturePowerRecord makeFixture(
+      String id, {
+      String manufacturer = 'Robe',
+      String model = 'Esprite Profile',
+      VoltageBand band = VoltageBand.v230To240,
+      bool withStates = true,
+      bool withInrush = true,
+    }) {
+      final now = DateTime.utc(2026, 12, 10, 12, 0);
+      return FixturePowerRecord(
+        id: id,
+        manufacturer: manufacturer,
+        model: model,
+        mode: 'Standard',
+        category: 'LED Profile',
+        voltageBand: band,
+        nominalVoltageV: band.defaultNominalVoltageV,
+        nominalFrequencyHz: band == VoltageBand.v110To120 ? 60.0 : 50.0,
+        tags: const ['FOH'],
+        createdAt: now,
+        updatedAt: now,
+        states: withStates
+            ? FixtureStateTelemetry(
+                supplyContext: FixtureStateSupplyContext(
+                  recordedAt: now,
+                  measuredVoltageV: band.defaultNominalVoltageV,
+                ),
+                fullLoad: const FixtureLoadState(
+                  activePowerW: 840.0,
+                  apparentPowerVa: 865.0,
+                  reactivePowerVar: 198.0,
+                  currentRmsA: 3.7,
+                  powerFactor: 0.97,
+                  displacementPf: 0.98,
+                  crestFactor: 1.48,
+                  thdIPercent: 8.6,
+                  neutralFactorKn: 0.15,
+                  harmonicsIPercent: {'H3': 6.4},
+                ),
+                updatedAt: now,
+              )
+            : null,
+        inrush: withInrush
+            ? FixtureInrushTelemetry(
+                supplyContext: FixtureInrushSupplyContext(
+                  recordedAt: now,
+                  measuredVoltageV: band.defaultNominalVoltageV,
+                  sourceImpedanceZsOhm: 0.24,
+                  coldStartVerified: true,
+                ),
+                iPeakA: 46.5,
+                iRmsHalfCycleA: 24.8,
+                pulseWidthT50Ms: 2.4,
+                i2t100msA2s: 6.84,
+                envelope50msA: const [46.5, 30.0, 15.0, 6.0],
+                updatedAt: now,
+              )
+            : null,
+      );
+    }
+
+    testWidgets('PowerLibraryView filters, inspects, edits metadata, and batch deletes',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      powerDb.upsertFixture(makeFixture('robe-esprite-230v'));
+      powerDb.upsertFixture(makeFixture(
+        'etc-s4-120v',
+        manufacturer: 'ETC',
+        model: 'Source Four LED',
+        band: VoltageBand.v110To120,
+        withInrush: false,
+      ));
+
+      final vm = FixturePowerLibraryViewModel(
+        repository: FixturePowerRepository(database: powerDb),
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(vm.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: ChangeNotifierProvider<FixturePowerLibraryViewModel>.value(
+            value: vm,
+            child: const Scaffold(body: PowerLibraryView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Summary strip + rows visible
+      expect(find.text('Robe Esprite Profile'), findsOneWidget);
+      expect(find.text('ETC Source Four LED'), findsOneWidget);
+      expect(find.textContaining('2 fixtures  •  1 complete  •  1 missing inrush'), findsOneWidget);
+
+      // Click row to open Telemetry Inspector Dialog
+      await tester.tap(find.text('Robe Esprite Profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Steady-State Telemetry (fixture_states)'), findsOneWidget);
+      expect(find.text('Inrush Telemetry (fixture_inrush)'), findsOneWidget);
+      expect(find.textContaining('50 ms Inrush Decay Envelope'), findsOneWidget);
+
+      // Open Edit Metadata from Inspector
+      await tester.tap(find.text('Edit Metadata'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Fixture Metadata'), findsOneWidget);
+      expect(find.textContaining('Non-destructive edit'), findsOneWidget);
+      await tester.tap(find.text('Save Metadata'));
+      await tester.pumpAndSettle();
+
+      // Multi-select all and delete
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+      expect(find.text('2 fixtures selected'), findsOneWidget);
+      await tester.tap(find.text('Delete Selected'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete Selected Fixtures?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete Selected').last);
+      await tester.pumpAndSettle();
+      expect(vm.totalCount, 0);
+    });
+
+    testWidgets('FixtureImportPreviewDialog renders groups and returns decisions',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      powerDb.upsertFixture(makeFixture('merge-id', withInrush: false));
+      powerDb.upsertFixture(makeFixture('conflict-id'));
+      powerDb.upsertFixture(makeFixture('mismatch-id', band: VoltageBand.v230To240));
+
+      final incoming = [
+        makeFixture('brand-new-id'),
+        makeFixture('merge-id', withStates: false, withInrush: true),
+        makeFixture('conflict-id'),
+        makeFixture('mismatch-id', band: VoltageBand.v110To120),
+      ];
+      final analysis = powerDb.analyzeImport(incoming);
+      Map<String, FixtureImportDecision>? result;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    result = await showDialog<Map<String, FixtureImportDecision>>(
+                      context: context,
+                      builder: (_) => FixtureImportPreviewDialog(
+                        analysis: analysis,
+                        sourceLabel: 'touring.fixturepack.json',
+                      ),
+                    );
+                  },
+                  child: const Text('Open Import'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Import'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Smart Merge Import Preview'), findsOneWidget);
+      expect(find.text('New Fixtures (1)'), findsOneWidget);
+      expect(find.text('Auto-Fill Missing Telemetry Blocks (1)'), findsOneWidget);
+      expect(find.text('Cross-Voltage Band Mismatches (1)'), findsOneWidget);
+      expect(find.text('Conflicts (1)'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('All Overwrite'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Overwrite'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Commit Import'));
+      await tester.pumpAndSettle();
+
+      expect(result, isNotNull);
+      expect(result!['merge-id']?.resolution, FixtureConflictResolution.mergeMissingBlocks);
+      expect(result!['conflict-id']?.resolution, FixtureConflictResolution.overwriteWithIncoming);
+      expect(result!['mismatch-id']?.resolution, FixtureConflictResolution.importAsVariant);
+    });
   });
 }

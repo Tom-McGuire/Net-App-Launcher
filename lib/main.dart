@@ -6,14 +6,20 @@ import 'package:provider/provider.dart';
 
 import 'core/app_theme.dart';
 import 'ui/view_models/device_manager_view_model.dart';
+import 'ui/view_models/fixture_power_library_view_model.dart';
 import 'ui/view_models/launcher_view_model.dart';
 import 'ui/views/launcher_main_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize the cross-process SQLite database in standard location
+  // Initialize the cross-process SQLite databases in standard location
   await SharedDeviceDatabase.instance.init();
+  try {
+    await SharedFixturePowerDatabase.instance.init();
+  } catch (_) {
+    // Handled gracefully with a banner inside FixturePowerLibraryViewModel.
+  }
 
   // Apply the suite-wide theme before the first frame to avoid a flash.
   AppTheme.applyThemeMode(await SharedDeviceDatabase.instance.getThemeMode());
@@ -24,6 +30,7 @@ Future<void> main() async {
 class NetworkSuiteLauncherApp extends StatefulWidget {
   final LauncherViewModel? launcherViewModel;
   final DeviceManagerViewModel? deviceManagerViewModel;
+  final FixturePowerLibraryViewModel? fixturePowerLibraryViewModel;
 
   /// Source of the suite-wide theme mode. Defaults to the shared database.
   final SharedDeviceDatabase? database;
@@ -32,6 +39,7 @@ class NetworkSuiteLauncherApp extends StatefulWidget {
     super.key,
     this.launcherViewModel,
     this.deviceManagerViewModel,
+    this.fixturePowerLibraryViewModel,
     this.database,
   });
 
@@ -75,6 +83,11 @@ class _NetworkSuiteLauncherAppState extends State<NetworkSuiteLauncherApp> {
         ),
         ChangeNotifierProvider(
           create: (_) => widget.deviceManagerViewModel ?? DeviceManagerViewModel(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) =>
+              widget.fixturePowerLibraryViewModel ??
+              FixturePowerLibraryViewModel(),
         ),
       ],
       child: MaterialApp(

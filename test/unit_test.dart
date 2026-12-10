@@ -9,11 +9,13 @@ import 'package:http/http.dart' as http;
 import 'package:scout_launcher/core/app_theme.dart';
 import 'package:scout_launcher/core/constants.dart';
 import 'package:scout_launcher/data/repositories/device_repository.dart';
+import 'package:scout_launcher/data/repositories/fixture_power_repository.dart';
 import 'package:scout_launcher/data/repositories/suite_repository.dart';
 import 'package:scout_launcher/data/services/app_installer_service.dart';
 import 'package:scout_launcher/data/services/app_runner_service.dart';
 import 'package:scout_launcher/data/services/dependency_service.dart';
 import 'package:scout_launcher/data/services/device_export_service.dart';
+import 'package:scout_launcher/data/services/fixture_power_export_service.dart';
 import 'package:scout_launcher/data/services/github_service.dart';
 import 'package:scout_launcher/data/services/launcher_self_update_service.dart';
 import 'package:scout_launcher/data/services/local_app_registry.dart';
@@ -22,6 +24,7 @@ import 'package:scout_launcher/domain/models/network_adapter_option.dart';
 import 'package:scout_launcher/domain/models/release_info.dart';
 import 'package:scout_launcher/domain/models/suite_app.dart';
 import 'package:scout_launcher/ui/view_models/device_manager_view_model.dart';
+import 'package:scout_launcher/ui/view_models/fixture_power_library_view_model.dart';
 import 'package:scout_launcher/ui/view_models/launcher_view_model.dart';
 import 'package:scout_launcher/ui/views/launcher_self_update_dialog.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
@@ -2583,6 +2586,362 @@ void main() {
             ?.name,
         'ARP-Scout_win64.zip',
       );
+    });
+  });
+
+  group('Fixture Power Library Manager (Issue #9)', () {
+    late SharedFixturePowerDatabase powerDb;
+    late FixturePowerRepository powerRepo;
+
+    FixturePowerRecord buildSampleFixture({
+      required String id,
+      String manufacturer = 'Robe',
+      String model = 'Esprite Profile',
+      String mode = 'Mode 1',
+      String category = 'LED Profile',
+      VoltageBand voltageBand = VoltageBand.v230To240,
+      double nominalVoltageV = 230.0,
+      double nominalFrequencyHz = 50.0,
+      List<String> tags = const ['FOH', 'Touring'],
+      bool withStates = true,
+      bool withInrush = true,
+      double fullLoadW = 840.0,
+      double inrushPeakA = 45.0,
+    }) {
+      final now = DateTime.utc(2026, 12, 10, 12, 0);
+      return FixturePowerRecord(
+        id: id,
+        manufacturer: manufacturer,
+        model: model,
+        mode: mode,
+        category: category,
+        voltageBand: voltageBand,
+        nominalVoltageV: nominalVoltageV,
+        nominalFrequencyHz: nominalFrequencyHz,
+        tags: tags,
+        createdAt: now,
+        updatedAt: now,
+        states: withStates
+            ? FixtureStateTelemetry(
+                supplyContext: FixtureStateSupplyContext(
+                  recordedAt: now,
+                  location: 'Lab A',
+                  logger: 'Power Scout',
+                  measuredVoltageV: nominalVoltageV,
+                ),
+                standby: const FixtureLoadState(
+                  activePowerW: 45.0,
+                  apparentPowerVa: 60.0,
+                  reactivePowerVar: 39.0,
+                  currentRmsA: 0.26,
+                  powerFactor: 0.75,
+                  displacementPf: 0.82,
+                  crestFactor: 1.9,
+                  thdIPercent: 25.0,
+                  neutralFactorKn: 0.30,
+                ),
+                fullLoad: FixtureLoadState(
+                  activePowerW: fullLoadW,
+                  apparentPowerVa: fullLoadW + 25.0,
+                  reactivePowerVar: 180.0,
+                  currentRmsA: fullLoadW / nominalVoltageV,
+                  powerFactor: 0.97,
+                  displacementPf: 0.98,
+                  crestFactor: 1.48,
+                  thdIPercent: 8.5,
+                  neutralFactorKn: 0.16,
+                  harmonicsIPercent: {'H3': 6.0, 'H5': 3.5},
+                ),
+                updatedAt: now,
+              )
+            : null,
+        inrush: withInrush
+            ? FixtureInrushTelemetry(
+                supplyContext: FixtureInrushSupplyContext(
+                  recordedAt: now,
+                  location: 'Lab A',
+                  logger: 'Power Scout',
+                  measuredVoltageV: nominalVoltageV,
+                  sourceImpedanceZsOhm: 0.22,
+                  coldStartVerified: true,
+                ),
+                iPeakA: inrushPeakA,
+                iRmsHalfCycleA: inrushPeakA * 0.55,
+                pulseWidthT50Ms: 2.3,
+                i2t100msA2s: 6.2,
+                envelope50msA: [inrushPeakA, inrushPeakA * 0.6, 12.0, 5.0],
+                updatedAt: now,
+              )
+            : null,
+      );
+    }
+
+    setUp(() async {
+      powerDb = SharedFixturePowerDatabase(notifyThrottleDuration: Duration.zero);
+      await powerDb.init(dbPath: ':memory:');
+      powerRepo = FixturePowerRepository(database: powerDb);
+    });
+
+    tearDown(() {
+      powerDb.close();
+    });
+
+    test('filters, 277V auto-detection, live external sync, and batch delete', () async {
+      final vm = FixturePowerLibraryViewModel(
+        repository: powerRepo,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(vm.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(vm.totalCount, 0);
+      expect(vm.has277VFixtures, isFalse);
+
+      // Simulate external process (e.g. Power Scout) writing fixtures
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'robe-esprite-230v',
+        voltageBand: VoltageBand.v230To240,
+        withStates: true,
+        withInrush: true,
+      ));
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'etc-s4-120v',
+        manufacturer: 'ETC',
+        model: 'Source Four LED',
+        category: 'Wash',
+        voltageBand: VoltageBand.v110To120,
+        nominalVoltageV: 120.0,
+        nominalFrequencyHz: 60.0,
+        withStates: true,
+        withInrush: false,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(vm.totalCount, 2);
+      expect(vm.completeCount, 1);
+      expect(vm.missingInrushCount, 1);
+      expect(vm.missingStatesCount, 0);
+      expect(vm.has277VFixtures, isFalse);
+
+      // Adding a 277V fixture automatically enables the 277V band chip
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'house-bay-277v',
+        manufacturer: 'Acuity',
+        model: 'HighBay 277',
+        category: 'House Light',
+        voltageBand: VoltageBand.v277,
+        nominalVoltageV: 277.0,
+        nominalFrequencyHz: 60.0,
+        withStates: false,
+        withInrush: true,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(vm.totalCount, 3);
+      expect(vm.has277VFixtures, isTrue);
+      expect(vm.missingStatesCount, 1);
+
+      // Filter by completeness
+      vm.setCompletenessFilter(FixtureCompletenessFilter.statesOnly);
+      expect(vm.fixtures.map((f) => f.id), ['etc-s4-120v']);
+
+      // Filter by voltage band
+      vm.setCompletenessFilter(FixtureCompletenessFilter.all);
+      vm.setVoltageBand(VoltageBand.v277);
+      expect(vm.fixtures.map((f) => f.id), ['house-bay-277v']);
+
+      // Reset & batch delete
+      vm.resetFilters();
+      vm.selectAll(vm.fixtures.take(2).toList());
+      expect(vm.selectedIds.length, 2);
+      vm.deleteSelectedFixtures();
+      expect(vm.totalCount, 1);
+      expect(vm.hasSelection, isFalse);
+    });
+
+    test('non-destructive metadata update preserves states and inrush telemetry', () async {
+      final initial = buildSampleFixture(id: 'robe-esprite-230v');
+      powerDb.upsertFixture(initial);
+
+      final vm = FixturePowerLibraryViewModel(
+        repository: powerRepo,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(vm.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      final updated = vm.updateMetadata(
+        id: 'robe-esprite-230v',
+        manufacturer: 'Robe Lighting',
+        model: 'Esprite Profile Mk2',
+        mode: 'Mode 1 (49ch)',
+        category: 'Moving Profile',
+        voltageBand: VoltageBand.v230To240,
+        nominalVoltageV: 230.0,
+        nominalFrequencyHz: 50.0,
+        tags: const ['FOH', 'Updated'],
+      );
+      expect(updated, isTrue);
+
+      final reloaded = vm.getFixtureById('robe-esprite-230v')!;
+      expect(reloaded.manufacturer, 'Robe Lighting');
+      expect(reloaded.model, 'Esprite Profile Mk2');
+      expect(reloaded.tags, ['FOH', 'Updated']);
+      // Telemetry blocks must remain completely intact!
+      expect(reloaded.hasStates, isTrue);
+      expect(reloaded.states!.fullLoad.activePowerW, 840.0);
+      expect(reloaded.hasInrush, isTrue);
+      expect(reloaded.inrush!.iPeakA, 45.0);
+
+      // Clearing inrush block preserves states
+      vm.clearInrushBlock('robe-esprite-230v');
+      final afterClearInrush = vm.getFixtureById('robe-esprite-230v')!;
+      expect(afterClearInrush.hasStates, isTrue);
+      expect(afterClearInrush.hasInrush, isFalse);
+
+      // Clearing states block leaves metadata intact
+      vm.clearStatesBlock('robe-esprite-230v');
+      final afterClearStates = vm.getFixtureById('robe-esprite-230v')!;
+      expect(afterClearStates.hasStates, isFalse);
+      expect(afterClearStates.manufacturer, 'Robe Lighting');
+    });
+
+    test('Smart Merge analyzeImport and commitImport handle new, auto-fill, conflict, and cross-voltage guard', () async {
+      // Existing local fixtures:
+      // 1. States-only 230V (eligible for auto-fill inrush)
+      // 2. Complete 230V (will conflict on same-band incoming)
+      // 3. Complete 230V (will trigger cross-voltage mismatch on 120V incoming)
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'martin-aura-230v',
+        manufacturer: 'Martin',
+        model: 'MAC Aura',
+        withStates: true,
+        withInrush: false,
+      ));
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'robe-conflict-230v',
+        fullLoadW: 800.0,
+      ));
+      powerDb.upsertFixture(buildSampleFixture(
+        id: 'etc-band-guard',
+        voltageBand: VoltageBand.v230To240,
+        nominalVoltageV: 230.0,
+      ));
+
+      final vm = FixturePowerLibraryViewModel(
+        repository: powerRepo,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(vm.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      final incoming = [
+        buildSampleFixture(id: 'new-fixture-230v'),
+        buildSampleFixture(
+          id: 'martin-aura-230v',
+          manufacturer: 'Martin',
+          model: 'MAC Aura',
+          withStates: false,
+          withInrush: true,
+          inrushPeakA: 33.5,
+        ),
+        buildSampleFixture(
+          id: 'robe-conflict-230v',
+          fullLoadW: 910.0,
+        ),
+        buildSampleFixture(
+          id: 'etc-band-guard',
+          voltageBand: VoltageBand.v110To120,
+          nominalVoltageV: 120.0,
+          nominalFrequencyHz: 60.0,
+        ),
+      ];
+
+      final analysis = vm.analyzeImport(incoming);
+      expect(analysis.newItems.map((i) => i.incoming.id), ['new-fixture-230v']);
+      expect(analysis.mergeableItems.map((i) => i.incoming.id), ['martin-aura-230v']);
+      expect(analysis.conflictItems.map((i) => i.incoming.id), ['robe-conflict-230v']);
+      expect(analysis.voltageMismatchItems.map((i) => i.incoming.id), ['etc-band-guard']);
+
+      final summary = vm.commitImport(
+        incoming,
+        decisions: {
+          'new-fixture-230v': const FixtureImportDecision(
+            resolution: FixtureConflictResolution.mergeMissingBlocks,
+          ),
+          'martin-aura-230v': const FixtureImportDecision(
+            resolution: FixtureConflictResolution.mergeMissingBlocks,
+          ),
+          'robe-conflict-230v': const FixtureImportDecision(
+            resolution: FixtureConflictResolution.overwriteWithIncoming,
+          ),
+          'etc-band-guard': const FixtureImportDecision(
+            resolution: FixtureConflictResolution.importAsVariant,
+            variantSuffix: '120v',
+          ),
+        },
+      );
+
+      expect(summary.insertedCount, 1);
+      expect(summary.mergedCount, 1);
+      expect(summary.overwrittenCount, 1);
+      expect(summary.variantCount, 1);
+
+      final mergedAura = vm.getFixtureById('martin-aura-230v')!;
+      expect(mergedAura.isComplete, isTrue);
+      expect(mergedAura.inrush!.iPeakA, 33.5);
+
+      final overwritten = vm.getFixtureById('robe-conflict-230v')!;
+      expect(overwritten.states!.fullLoad.activePowerW, 910.0);
+
+      // Cross-voltage variant created separately without corrupting original 230V record
+      expect(vm.getFixtureById('etc-band-guard')!.voltageBand, VoltageBand.v230To240);
+      final variant = vm.fixtures.firstWhere((f) => f.id.contains('etc-band-guard') && f.voltageBand == VoltageBand.v110To120);
+      expect(variant.nominalVoltageV, 120.0);
+    });
+
+    test('FixturePowerExportService round-trips JSON and formats summary CSV', () {
+      final sample = buildSampleFixture(
+        id: 'robe-esprite-230v',
+        manufacturer: 'Robe',
+        model: 'Esprite Profile',
+        mode: 'Mode 1 (49ch)',
+      );
+
+      // Single fixture filename & round-trip
+      expect(
+        FixturePowerExportService.buildSingleFixtureFilename(sample),
+        'Robe_Esprite_Profile_Mode_1_49ch.fixture.json',
+      );
+      final singleJson = FixturePowerExportService.exportSingleFixtureJson(sample);
+      final decodedSingle = FixturePowerExportService.decodeImportJson(singleJson);
+      expect(decodedSingle.length, 1);
+      expect(decodedSingle.first.id, sample.id);
+      expect(decodedSingle.first.states!.fullLoad.activePowerW, 840.0);
+      expect(decodedSingle.first.inrush!.iPeakA, 45.0);
+
+      // Pack round-trip
+      final packJson = FixturePowerExportService.exportFixturePackJson(
+        [sample],
+        packName: 'Touring Pack',
+      );
+      expect(packJson, contains('"schema_version": "1.2"'));
+      expect(packJson, contains('"pack_name": "Touring Pack"'));
+      final decodedPack = FixturePowerExportService.decodeImportJson(packJson);
+      expect(decodedPack.length, 1);
+      expect(decodedPack.first.id, sample.id);
+
+      // Summary CSV columns
+      final csv = FixturePowerExportService.exportSummaryCsv([sample]);
+      final lines = csv.trim().split(RegExp(r'\r?\n'));
+      expect(
+        lines.first,
+        'id,manufacturer,model,mode,category,voltage_band,nominal_voltage_v,standby_w,full_load_w,full_load_va,full_load_pf,full_load_kn,inrush_i_peak_a,inrush_t50_ms,inrush_i2t_100ms,has_envelope_50ms,updated_at',
+      );
+      expect(lines[1], contains('robe-esprite-230v'));
+      expect(lines[1], contains('840.00'));
+      expect(lines[1], contains('45.00'));
+      expect(lines[1], contains(',true,'));
     });
   });
 }
