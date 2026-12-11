@@ -151,23 +151,26 @@ class _PowerLibraryViewState extends State<PowerLibraryView> {
 
               const SizedBox(width: 10),
 
-              // Import Fixtures button
-              OutlinedButton.icon(
+              // Import Fixtures button (matches Add Device style in Shared Devices)
+              FilledButton.icon(
                 key: const Key('power_library_import_button'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.primaryAccent,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                 ),
                 icon: const Icon(Icons.file_upload_outlined, size: 15),
                 label: const Text(
-                  'Import Fixtures...',
+                  'Import Fixtures',
                   style: TextStyle(fontSize: 12),
                 ),
                 onPressed: () => _handleImport(context, vm),
               ),
               const SizedBox(width: 8),
 
-              // Export Menu
+              // Export Menu (matches Add Device style in Shared Devices)
               PopupMenuButton<String>(
                 key: const Key('power_library_export_menu'),
                 tooltip: 'Export Fixture Library',
@@ -178,37 +181,25 @@ class _PowerLibraryViewState extends State<PowerLibraryView> {
                     _handleExportCsv(context, vm, selectedOnly: vm.hasSelection);
                   }
                 },
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryAccent,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.file_download_outlined,
-                        size: 15,
-                        color: AppTheme.onFilled,
+                child: IgnorePointer(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.primaryAccent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Export',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.onFilled,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.arrow_drop_down,
-                        size: 16,
-                        color: AppTheme.onFilled,
-                      ),
-                    ],
+                    ),
+                    icon: const Icon(Icons.file_download_outlined, size: 15),
+                    label: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Export', style: TextStyle(fontSize: 12)),
+                        SizedBox(width: 2),
+                        Icon(Icons.arrow_drop_down, size: 16),
+                      ],
+                    ),
+                    onPressed: () {},
                   ),
                 ),
                 itemBuilder: (_) => [

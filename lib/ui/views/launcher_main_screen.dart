@@ -25,7 +25,7 @@ class LauncherMainScreen extends StatefulWidget {
 class _LauncherMainScreenState extends State<LauncherMainScreen>
     with WidgetsBindingObserver {
   static final Uri _userManualUri = Uri.parse(
-    'https://github.com/${SuiteConstants.defaultGithubOwner}/${SuiteConstants.launcherRepoName}/blob/main/USER_MANUAL.pdf',
+    'https://github.com/${SuiteConstants.defaultGithubOwner}/${SuiteConstants.legacyLauncherRepoName}/blob/main/USER_MANUAL.pdf',
   );
 
   final GlobalKey _navTabsKey = GlobalKey();
@@ -183,7 +183,8 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                 const SizedBox(width: 8),
 
                 // Title & Subtitle
-                Flexible(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 125),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,82 +249,111 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                   ],
                 ),
 
-                const Spacer(),
+                const SizedBox(width: 8),
 
-                // Zone 2 Default Network Adapter Selector
-                Row(
-                  key: _interfaceSelectorKey,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Interface:',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 125),
-                      child: Container(
-                        height: 32,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.inputFill,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppTheme.border),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<NetworkAdapterOption?>(
-                            value: (launcherVm.selectedAdapter != null &&
-                                    launcherVm.adapters.contains(launcherVm.selectedAdapter))
-                                ? launcherVm.selectedAdapter
-                                : null,
-                            isDense: true,
-                            isExpanded: true,
-                            style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
-                            dropdownColor: AppTheme.inputFill,
-                            onChanged: (val) => launcherVm.setSelectedAdapter(val),
-                            items: [
-                              DropdownMenuItem<NetworkAdapterOption?>(
-                                value: null,
-                                child: Text(
-                                  'App Default (None)',
-                                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                                  overflow: TextOverflow.ellipsis,
+                // Zone 2 Default Network Adapter Selector (expands smoothly up to 280px)
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final showLabel = constraints.maxWidth >= 200;
+                      return Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          key: _interfaceSelectorKey,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showLabel) ...[
+                              Text(
+                                'Interface:',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              ...launcherVm.adapters.map(
-                                (opt) => DropdownMenuItem<NetworkAdapterOption?>(
-                                  value: opt,
-                                  child: Text(
-                                    opt.displayLabel,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontFamily: 'Consolas',
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 280,
+                                ),
+                                child: Container(
+                                  height: 32,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.inputFill,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppTheme.border),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<NetworkAdapterOption?>(
+                                      value: (launcherVm.selectedAdapter !=
+                                                  null &&
+                                              launcherVm.adapters.contains(
+                                                launcherVm.selectedAdapter,
+                                              ))
+                                          ? launcherVm.selectedAdapter
+                                          : null,
+                                      isDense: true,
+                                      isExpanded: true,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                      dropdownColor: AppTheme.inputFill,
+                                      onChanged: (val) =>
+                                          launcherVm.setSelectedAdapter(val),
+                                      items: [
+                                        DropdownMenuItem<NetworkAdapterOption?>(
+                                          value: null,
+                                          child: Text(
+                                            'App Default (None)',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        ...launcherVm.adapters.map(
+                                          (opt) => DropdownMenuItem<
+                                              NetworkAdapterOption?>(
+                                            value: opt,
+                                            child: Text(
+                                              opt.displayLabel,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontFamily: 'Consolas',
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 4),
+                            SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: IconButton(
+                                icon: const Icon(Icons.refresh, size: 15),
+                                padding: EdgeInsets.zero,
+                                tooltip: 'Refresh Network Interfaces',
+                                onPressed: launcherVm.refreshAdapters,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    SizedBox(
-                      width: 32,
-                      height: 32,
-                      child: IconButton(
-                        icon: const Icon(Icons.refresh, size: 16),
-                        padding: EdgeInsets.zero,
-                        tooltip: 'Refresh Network Interfaces',
-                        onPressed: launcherVm.refreshAdapters,
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                 ),
 
                 const SizedBox(width: 8),
@@ -439,19 +469,32 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
                 ),
                 const SizedBox(width: 4),
 
-                // User Manual (PDF) Help link
-                SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: IconButton(
+                // User Manual (PDF) link — matches app card Manual button style
+                Tooltip(
+                  message: 'User Manual (PDF)',
+                  child: OutlinedButton.icon(
                     key: const Key('user_manual_help_button'),
-                    icon: const Icon(Icons.help_outline, size: 17),
-                    padding: EdgeInsets.zero,
-                    tooltip: 'User Manual (PDF)',
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.primaryAccent,
+                      side: BorderSide(
+                        color: AppTheme.primaryAccent.withValues(alpha: 0.45),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 13),
+                    label: const Text(
+                      'Manual',
+                      style: TextStyle(fontSize: 11),
+                    ),
                     onPressed: () => _openUserManual(context),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
 
                 // Current Launcher Version Tag
                 Container(

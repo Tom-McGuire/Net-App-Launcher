@@ -297,6 +297,7 @@ class _DeviceToolbarState extends State<DeviceToolbar> {
           ],
         ),
         selected: isSelected,
+        showCheckmark: false,
         onSelected: (_) => vm.setSelectedCategory(key),
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

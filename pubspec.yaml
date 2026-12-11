@@ -2,7 +2,7 @@ name: scout_launcher
 description: "Scout Launcher and Shared Device Identity Manager desktop application."
 publish_to: 'none'
 
-version: 0.9.7-beta+1
+version: 0.9.8-beta+1
 
 environment:
   sdk: ^3.11.0
