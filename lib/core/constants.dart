@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v0.9.9.Beta',
+    defaultValue: 'v1.0.0',
   );
   static const String launcherRepoName = 'Scout-Launcher';
   static const String legacyLauncherRepoName = 'Net-App-Launcher';
@@ -169,6 +169,15 @@ class SuiteConstants {
       category: 'Monitoring & Health',
       summary: 'Fluke power quality and troubleshooting analyzer for voltage, harmonics, load profiling, and event diagnostics.',
       icon: Icons.bolt,
+    ),
+    AppCatalogDefinition(
+      id: 'console-scout',
+      name: 'Console Scout',
+      repoName: 'Console-Scout',
+      defaultExecutableName: 'console_scout',
+      category: 'Services & Config',
+      summary: 'Line-buffered, character-paced serial and SSH console terminal for configuring switches, routers, and AV hardware.',
+      icon: Icons.cable,
     ),
   ];
 }
