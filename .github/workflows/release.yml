@@ -116,12 +116,13 @@ jobs:
           EOF
           chmod +x "$PKG_DIR/usr/bin/scout-launcher"
 
-          cat << 'EOF' > "$PKG_DIR/usr/share/applications/scout-launcher.desktop"
+          cat << 'EOF' > "$PKG_DIR/usr/share/applications/io.github.tommcguire.scout_launcher.desktop"
           [Desktop Entry]
           Name=Scout Launcher
           Comment=Launcher and Manager for the Scout Network Suite
           Exec=scout-launcher
           Icon=scout-launcher
+          StartupWMClass=io.github.tommcguire.scout_launcher
           Terminal=false
           Type=Application
           Categories=Network;Utility;

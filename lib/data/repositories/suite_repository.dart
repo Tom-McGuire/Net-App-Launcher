@@ -8,6 +8,7 @@ import '../services/app_installer_service.dart';
 import '../services/app_runner_service.dart';
 import '../services/dependency_service.dart';
 import '../services/github_service.dart';
+import '../services/linux_desktop_entry_service.dart';
 import '../services/local_app_registry.dart';
 
 class SuiteRepository {
@@ -16,6 +17,7 @@ class SuiteRepository {
   final AppInstallerService _installerService;
   final AppRunnerService _runnerService;
   final DependencyService _dependencyService;
+  final LinuxDesktopEntryService _desktopEntryService;
 
   SuiteRepository({
     GitHubService? gitHubService,
@@ -23,11 +25,13 @@ class SuiteRepository {
     AppInstallerService? installerService,
     AppRunnerService? runnerService,
     DependencyService? dependencyService,
+    LinuxDesktopEntryService? desktopEntryService,
   })  : _gitHubService = gitHubService ?? GitHubService(),
         _registry = registry ?? LocalAppRegistry(),
         _installerService = installerService ?? AppInstallerService(),
         _runnerService = runnerService ?? AppRunnerService(),
-        _dependencyService = dependencyService ?? DependencyService();
+        _dependencyService = dependencyService ?? DependencyService(),
+        _desktopEntryService = desktopEntryService ?? LinuxDesktopEntryService();
 
   bool get isRateLimited => _gitHubService.isRateLimited;
   DateTime? get rateLimitResetTime => _gitHubService.rateLimitResetTime;
@@ -209,6 +213,16 @@ class SuiteRepository {
       }
     }
 
+    // Register per-user Linux .desktop entry so Wayland/X11 Dash shows real icon
+    try {
+      _desktopEntryService.registerApp(
+        definition: app.definition,
+        executablePath: exePath,
+      );
+    } catch (_) {
+      // Non-fatal: desktop entry registration must not fail an install
+    }
+
     return exePath;
   }
 
@@ -221,6 +235,16 @@ class SuiteRepository {
     final exe = app.executablePath;
     if (!LocalAppRegistry.executableExists(exe)) {
       throw Exception('Cannot launch ${app.name}: Executable not found');
+    }
+
+    // Ensure per-user Linux .desktop entry is up to date before launch
+    try {
+      _desktopEntryService.registerApp(
+        definition: app.definition,
+        executablePath: exe!,
+      );
+    } catch (_) {
+      // Non-fatal
     }
 
     return _runnerService.launchApp(
@@ -244,11 +268,18 @@ class SuiteRepository {
     await _registry.removeInstallation(appId, deleteFiles: true);
 
     for (final def in SuiteConstants.catalog) {
-      if (def.id == appId && def.legacyId != null) {
-        if (_runnerService.isAppRunning(def.legacyId!)) {
-          await _runnerService.terminateApp(def.legacyId!);
+      if (def.id == appId) {
+        try {
+          _desktopEntryService.unregisterApp(def);
+        } catch (_) {
+          // Non-fatal
         }
-        await _registry.removeInstallation(def.legacyId!, deleteFiles: true);
+        if (def.legacyId != null) {
+          if (_runnerService.isAppRunning(def.legacyId!)) {
+            await _runnerService.terminateApp(def.legacyId!);
+          }
+          await _registry.removeInstallation(def.legacyId!, deleteFiles: true);
+        }
       }
     }
   }

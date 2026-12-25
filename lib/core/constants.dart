@@ -4,7 +4,7 @@ class SuiteConstants {
   static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v1.0.0',
+    defaultValue: 'v1.0.1',
   );
   static const String launcherRepoName = 'Scout-Launcher';
   static const String legacyLauncherRepoName = 'Net-App-Launcher';
@@ -136,6 +136,7 @@ class SuiteConstants {
       name: 'Socket Scout',
       repoName: 'Socket-Scout',
       defaultExecutableName: 'socket_scout',
+      linuxApplicationId: 'com.networksuite.socket_scout',
       category: 'Discovery & Topology',
       summary: 'Switch Port Identifier (LLDP & CDP listener) for mapping physical wall sockets to switch ports, VLANs, and device identities.',
       icon: Icons.lan,
@@ -145,6 +146,7 @@ class SuiteConstants {
       name: 'Design Scout',
       repoName: 'Design-Scout',
       defaultExecutableName: 'design_scout',
+      linuxApplicationId: 'com.tommcguire.design_scout',
       legacyId: 'net-design',
       legacyRepoName: 'Net-Design',
       legacyExecutableName: 'net_design',
@@ -157,6 +159,7 @@ class SuiteConstants {
       name: 'Show Scout',
       repoName: 'Show-Scout',
       defaultExecutableName: 'show_scout',
+      linuxApplicationId: 'com.tommcguire.show_scout',
       category: 'Monitoring & Health',
       summary: 'Live production & AV network health monitor with SNMPv2c switch telemetry, Syslog correlation, and baseline diffing.',
       icon: Icons.monitor_heart,
@@ -166,6 +169,7 @@ class SuiteConstants {
       name: 'Power Scout',
       repoName: 'Power-Scout',
       defaultExecutableName: 'power_scout',
+      linuxApplicationId: 'com.tommcguire.power_scout',
       category: 'Monitoring & Health',
       summary: 'Fluke power quality and troubleshooting analyzer for voltage, harmonics, load profiling, and event diagnostics.',
       icon: Icons.bolt,
@@ -187,6 +191,7 @@ class AppCatalogDefinition {
   final String name;
   final String repoName;
   final String defaultExecutableName;
+  final String? linuxApplicationId;
   final String? legacyId;
   final String? legacyRepoName;
   final String? legacyExecutableName;
@@ -203,6 +208,7 @@ class AppCatalogDefinition {
     required this.name,
     required this.repoName,
     required this.defaultExecutableName,
+    this.linuxApplicationId,
     this.legacyId,
     this.legacyRepoName,
     this.legacyExecutableName,

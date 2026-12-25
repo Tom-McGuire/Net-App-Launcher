@@ -18,6 +18,7 @@ import 'package:scout_launcher/data/services/device_export_service.dart';
 import 'package:scout_launcher/data/services/fixture_power_export_service.dart';
 import 'package:scout_launcher/data/services/github_service.dart';
 import 'package:scout_launcher/data/services/launcher_self_update_service.dart';
+import 'package:scout_launcher/data/services/linux_desktop_entry_service.dart';
 import 'package:scout_launcher/data/services/local_app_registry.dart';
 import 'package:scout_launcher/domain/models/dependency_info.dart';
 import 'package:scout_launcher/domain/models/network_adapter_option.dart';
@@ -2942,6 +2943,84 @@ void main() {
       expect(lines[1], contains('840.00'));
       expect(lines[1], contains('45.00'));
       expect(lines[1], contains(',true,'));
+    });
+  });
+
+  group('LinuxDesktopEntryService (Issue #12)', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('scout_desktop_entry_test_');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    test('registers and unregisters .desktop file with StartupWMClass and bundled icon', () {
+      final appsDir = p.join(tempDir.path, 'applications');
+      final bundleDir = p.join(tempDir.path, 'bundle');
+      final exePath = p.join(bundleDir, 'console_scout');
+      final iconPath = p.join(
+        bundleDir,
+        'data',
+        'flutter_assets',
+        'assets',
+        'icons',
+        'app_icon.png',
+      );
+      File(exePath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+      File(iconPath)
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47]);
+
+      final service = LinuxDesktopEntryService(
+        customApplicationsDir: appsDir,
+        isLinuxOverride: true,
+      );
+
+      final def = SuiteConstants.catalog.firstWhere(
+        (c) => c.id == 'console-scout',
+      );
+      final desktopPath = service.registerApp(
+        definition: def,
+        executablePath: exePath,
+      );
+
+      expect(desktopPath, p.join(appsDir, 'io.github.tommcguire.console_scout.desktop'));
+      final content = File(desktopPath!).readAsStringSync();
+      expect(content, contains('Name=Console Scout'));
+      expect(content, contains('StartupWMClass=io.github.tommcguire.console_scout'));
+      expect(content, contains('Icon=$iconPath'));
+      expect(content, contains('Exec="$exePath" %U'));
+      expect(content, contains('NoDisplay=true'));
+
+      service.unregisterApp(def);
+      expect(File(desktopPath).existsSync(), isFalse);
+    });
+
+    test('uses explicit linuxApplicationId when defined and no-ops on non-Linux', () {
+      final showDef = SuiteConstants.catalog.firstWhere(
+        (c) => c.id == 'show-scout',
+      );
+      expect(
+        LinuxDesktopEntryService.resolveApplicationId(showDef),
+        'com.tommcguire.show_scout',
+      );
+
+      final nonLinuxService = LinuxDesktopEntryService(
+        customApplicationsDir: p.join(tempDir.path, 'apps'),
+        isLinuxOverride: false,
+      );
+      expect(
+        nonLinuxService.registerApp(
+          definition: showDef,
+          executablePath: '/tmp/show_scout',
+        ),
+        isNull,
+      );
     });
   });
 }
