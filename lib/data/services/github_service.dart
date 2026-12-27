@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import 'package:path/path.dart' as p;
-import '../../core/constants.dart';
+import '../../core/app_catalog_metadata.dart';
 import '../../domain/models/release_info.dart';
 import 'app_installer_service.dart';
 
@@ -57,7 +57,7 @@ class GitHubService {
 
   GitHubService({
     http.Client? client,
-    this.owner = SuiteConstants.defaultGithubOwner,
+    this.owner = SuiteMetadataConstants.defaultGithubOwner,
     this.personalAccessToken,
     String? customCacheDir,
     this.cacheTtl = const Duration(minutes: 15),
@@ -254,7 +254,7 @@ class GitHubService {
   /// Discovers releases for all catalog applications.
   /// Returns a map of `appId -> ReleaseInfo`.
   Future<Map<String, ReleaseInfo>> fetchAllPublicReleases(
-    List<AppCatalogDefinition> catalog, {
+    List<AppCatalogMetadata> catalog, {
     bool forceRefresh = false,
   }) async {
     final results = <String, ReleaseInfo>{};
@@ -298,7 +298,7 @@ class GitHubService {
   /// release asset first and then verifying the repo's candidate manual URL
   /// (`HEAD` 200 + PDF-compatible content-type). Returns `null` if unavailable.
   Future<String?> resolveManualPdfUrl(
-    AppCatalogDefinition app, {
+    AppCatalogMetadata app, {
     ReleaseInfo? release,
     bool forceRefresh = false,
   }) async {

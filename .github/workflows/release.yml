@@ -79,6 +79,11 @@ jobs:
             $buildArgs += "--dart-define=APP_VERSION=${{ github.ref_name }}"
           }
           flutter @buildArgs
+          dart build cli --target=bin/scout.dart -o build\scout_cli
+          Copy-Item build\scout_cli\bundle\bin\scout.exe -Destination build\windows\x64\runner\Release\ -Force
+          if (Test-Path build\scout_cli\bundle\lib) {
+            Copy-Item build\scout_cli\bundle\lib\* -Destination build\windows\x64\runner\Release\ -Force
+          }
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "${{ github.event.repository.name }}_windows_x64.zip"
           choco install innosetup -y
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -97,6 +102,12 @@ jobs:
             refs/tags/v*) VER_FLAG="--dart-define=APP_VERSION=${{ github.ref_name }}" ;;
           esac
           flutter build linux --release $VER_FLAG
+          dart build cli --target=bin/scout.dart -o build/scout_cli
+          cp build/scout_cli/bundle/bin/scout build/linux/x64/release/bundle/scout
+          chmod +x build/linux/x64/release/bundle/scout
+          if [ -d build/scout_cli/bundle/lib ]; then
+            cp -n build/scout_cli/bundle/lib/* build/linux/x64/release/bundle/lib/ || true
+          fi
           tar -czvf "${{ github.event.repository.name }}_linux_x64.tar.gz" -C build/linux/x64/release/bundle .
 
           # Package Debian installer (.deb)
@@ -115,6 +126,12 @@ jobs:
           exec /usr/lib/scout-launcher/scout_launcher "$@"
           EOF
           chmod +x "$PKG_DIR/usr/bin/scout-launcher"
+
+          cat << 'EOF' > "$PKG_DIR/usr/bin/scout"
+          #!/bin/sh
+          exec /usr/lib/scout-launcher/scout "$@"
+          EOF
+          chmod +x "$PKG_DIR/usr/bin/scout"
 
           cat << 'EOF' > "$PKG_DIR/usr/share/applications/io.github.tommcguire.scout_launcher.desktop"
           [Desktop Entry]
@@ -151,8 +168,11 @@ jobs:
             refs/tags/v*) VER_FLAG="--dart-define=APP_VERSION=${{ github.ref_name }}" ;;
           esac
           flutter build macos --release $VER_FLAG
+          dart build cli --target=bin/scout.dart -o build/scout_cli
+          cp build/scout_cli/bundle/bin/scout build/macos/Build/Products/Release/scout
+          chmod +x build/macos/Build/Products/Release/scout
           cd build/macos/Build/Products/Release
-          zip -r "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app
+          zip -r "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app scout
           cd "$GITHUB_WORKSPACE"
 
           # Package DMG with Applications symlink

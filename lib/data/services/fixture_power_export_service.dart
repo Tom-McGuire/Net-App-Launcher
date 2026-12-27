@@ -1,5 +1,5 @@
 import 'package:csv/csv.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 
 import 'device_export_service.dart';
 

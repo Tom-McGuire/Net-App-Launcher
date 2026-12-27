@@ -2,7 +2,7 @@ name: scout_launcher
 description: "Scout Launcher and Shared Device Identity Manager desktop application."
 publish_to: 'none'
 
-version: 1.0.1+1
+version: 1.1.0+1
 
 environment:
   sdk: ^3.11.0
@@ -15,9 +15,10 @@ dependencies:
   network_suite_shared:
     git:
       url: https://github.com/Tom-McGuire/network-suite-shared.git
-      ref: v1.3.0
+      ref: v1.4.0
 
   provider: ^6.1.5+1
+  args: ^2.6.0
   http: ^1.2.2
   archive: ^4.0.2
   path_provider: ^2.1.6
@@ -40,3 +41,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
+
+executables:
+  scout:

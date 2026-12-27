@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../../core/constants.dart';
+import '../../core/app_catalog_metadata.dart';
 
 /// Manages per-user Freedesktop `.desktop` entries under
 /// `~/.local/share/applications/` on Linux so GNOME Shell (Wayland & X11) can
@@ -19,7 +19,7 @@ class LinuxDesktopEntryService {
         _isLinux = isLinuxOverride ?? Platform.isLinux;
 
   /// Resolves the canonical `APPLICATION_ID` for [definition].
-  static String resolveApplicationId(AppCatalogDefinition definition) {
+  static String resolveApplicationId(AppCatalogMetadata definition) {
     final explicit = definition.linuxApplicationId?.trim();
     if (explicit != null && explicit.isNotEmpty) {
       return explicit;
@@ -61,7 +61,7 @@ class LinuxDesktopEntryService {
   /// Writes or refreshes `~/.local/share/applications/<APPLICATION_ID>.desktop`
   /// on Linux. Returns the written file path, or `null` when skipped.
   String? registerApp({
-    required AppCatalogDefinition definition,
+    required AppCatalogMetadata definition,
     required String executablePath,
   }) {
     if (!_isLinux) return null;
@@ -101,7 +101,7 @@ class LinuxDesktopEntryService {
   }
 
   /// Removes the per-user `.desktop` file created for [definition], if present.
-  void unregisterApp(AppCatalogDefinition definition) {
+  void unregisterApp(AppCatalogMetadata definition) {
     if (!_isLinux) return;
 
     final appsDir = _resolveApplicationsDir();

@@ -16,7 +16,9 @@ import 'launcher_self_update_dialog.dart';
 import 'power/power_library_view.dart';
 
 class LauncherMainScreen extends StatefulWidget {
-  const LauncherMainScreen({super.key});
+  final SuiteControlServer? controlServer;
+
+  const LauncherMainScreen({super.key, this.controlServer});
 
   @override
   State<LauncherMainScreen> createState() => _LauncherMainScreenState();
@@ -92,7 +94,10 @@ class _LauncherMainScreenState extends State<LauncherMainScreen>
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
-    // Graceful desktop exit handler
+    // Graceful desktop exit handler — stop SuiteControlServer & remove run/scout-launcher.json
+    try {
+      await widget.controlServer?.stop();
+    } catch (_) {}
     return AppExitResponse.exit;
   }
 

@@ -1,13 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import 'package:path/path.dart' as p;
+import '../../core/app_catalog_metadata.dart';
 
 class InstalledAppRecord {
   final String appId;
   final String version;
   final String installPath;
   final String? executablePath;
+  final String? cliExecutablePath;
   final DateTime installedAt;
 
   const InstalledAppRecord({
@@ -15,6 +17,7 @@ class InstalledAppRecord {
     required this.version,
     required this.installPath,
     this.executablePath,
+    this.cliExecutablePath,
     required this.installedAt,
   });
 
@@ -23,6 +26,7 @@ class InstalledAppRecord {
         'version': version,
         'install_path': installPath,
         'executable_path': executablePath,
+        if (cliExecutablePath != null) 'cli_executable_path': cliExecutablePath,
         'installed_at': installedAt.toIso8601String(),
       };
 
@@ -31,6 +35,7 @@ class InstalledAppRecord {
         version: json['version'] as String? ?? '',
         installPath: json['install_path'] as String? ?? '',
         executablePath: json['executable_path'] as String?,
+        cliExecutablePath: json['cli_executable_path'] as String?,
         installedAt: DateTime.tryParse(json['installed_at'] as String? ?? '') ?? DateTime.now(),
       );
 }
@@ -57,13 +62,16 @@ class LocalAppRegistry {
     'patents',
   };
 
-  final String _baseDir;
+  final String? _customBaseDir;
 
-  LocalAppRegistry({String? customBaseDir})
-      : _baseDir = customBaseDir ?? SharedDeviceDatabase.getDefaultDirectoryPath();
+  LocalAppRegistry({String? customBaseDir}) : _customBaseDir = customBaseDir;
+
+  String get _baseDir => _customBaseDir ?? SuitePaths.rootDataDir();
 
   String get appsDirectory => p.join(_baseDir, 'apps');
-  String get registryFilePath => p.join(_baseDir, 'installed_apps.json');
+  String get registryFilePath => _customBaseDir != null
+      ? p.join(_customBaseDir, 'installed_apps.json')
+      : SuitePaths.installedAppsRegistryPath();
 
   /// Validates and returns the install folder for a specific [appId].
   String getAppInstallPath(String appId) {
@@ -276,6 +284,68 @@ class LocalAppRegistry {
       }
     }
 
-    return null;
+      return null;
+    }
+
+    /// Discovers a pure-Dart `<app>_cli[.exe]` worker binary inside [dirPath].
+    String? findCliWorkerInDirectory(String dirPath, String workerBinaryName) {
+      final dir = Directory(dirPath);
+      if (!dir.existsSync()) return null;
+      final cleanName = workerBinaryName.trim();
+      if (cleanName.isEmpty) return null;
+
+      final expectedName = Platform.isWindows ? '$cleanName.exe' : cleanName;
+      final direct = File(p.join(dirPath, expectedName));
+      if (direct.existsSync()) return direct.path;
+
+      final expectedLower = expectedName.toLowerCase();
+      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+        if (entity is File &&
+            p.basename(entity.path).toLowerCase() == expectedLower) {
+          return entity.path;
+        }
+      }
+      return null;
+    }
+
+    /// Resolves the pure-Dart CLI worker executable for [app], honoring
+    /// `SCOUT_WORKER_DIR` (when sandboxed for E2E), `installed_apps.json`, and
+    /// on-disk discovery inside the app's install folder.
+    String? resolveCliWorkerPath(
+      AppCatalogMetadata app, {
+      String? workerDirOverride,
+    }) {
+      final workerName = app.workerExecutableName;
+      final expectedFile = Platform.isWindows ? '$workerName.exe' : workerName;
+
+      // 1. Explicit / env SCOUT_WORKER_DIR takes highest precedence (E2E sandboxing)
+      final workerDir = SuitePaths.workerSearchDir(
+        workerDirOverride: workerDirOverride,
+      );
+      if (workerDir != null) {
+        final direct = File(p.join(workerDir, expectedFile));
+        if (direct.existsSync()) return direct.path;
+        final nested = File(p.join(workerDir, app.id, expectedFile));
+        if (nested.existsSync()) return nested.path;
+      }
+
+      // 2. Recorded cli_executable_path in installed_apps.json
+      final reg = loadRegistry();
+      final record = reg[app.id] ??
+          (app.legacyId != null ? reg[app.legacyId!] : null);
+      if (record != null) {
+        if (executableExists(record.cliExecutablePath)) {
+          return record.cliExecutablePath;
+        }
+        final fromInstall = findCliWorkerInDirectory(
+          record.installPath,
+          workerName,
+        );
+        if (fromInstall != null) return fromInstall;
+      }
+
+      // 3. Fallback scan of default app install directory
+      final defaultDir = getAppInstallPath(app.id);
+      return findCliWorkerInDirectory(defaultDir, workerName);
+    }
   }
-}

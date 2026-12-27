@@ -392,6 +392,16 @@ class AppInstallerService {
 
       final relativeExe = p.relative(stagedExePath, from: stagingDir.path);
       final finalExePath = p.join(destinationDir.path, relativeExe);
+      final workerBinaryName = '${defaultExecutableName}_cli';
+      final cliExePath = registry.findCliWorkerInDirectory(
+        destinationDir.path,
+        workerBinaryName,
+      );
+      if (cliExePath != null && (Platform.isLinux || Platform.isMacOS)) {
+        try {
+          Process.runSync('chmod', ['+x', cliExePath]);
+        } catch (_) {}
+      }
 
       // 6. Save to local app registry (atomic write)
       registry.recordInstallation(
@@ -400,6 +410,7 @@ class AppInstallerService {
           version: release.tagName,
           installPath: destinationDir.path,
           executablePath: finalExePath,
+          cliExecutablePath: cliExePath,
           installedAt: DateTime.now(),
         ),
       );

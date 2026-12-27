@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:csv/csv.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 
 class DeviceExportService {
   static const List<String> _dangerousFormulaPrefixes = ['=', '+', '-', '@', '\t', '\r'];
