@@ -201,6 +201,44 @@ class LauncherSelfUpdateService {
     }
   }
 
+  /// Builds the `/bin/sh` argument vector for the detached Linux `.deb`
+  /// self-updater.
+  ///
+  /// Uses positional parameters (`$1` = verified `.deb` path, `$2` = relaunch
+  /// binary) so paths are never interpolated into shell code.
+  /// - Runs `pkexec dpkg -i "$1"` for a native desktop authentication prompt.
+  /// - On exit `0`, relaunches `"$2"` (`nohup ... &`) automatically.
+  /// - On exit `126` (user cancelled authentication), exits cleanly without
+  ///   opening a redundant package manager window.
+  /// - If `pkexec` is unavailable or fails (e.g. polkit error `127` or dpkg
+  ///   error), falls back to `xdg-open "$1"`.
+  static List<String> buildLinuxDebUpdaterArgs(
+    String filePath, {
+    String relaunchCommand = '/usr/bin/scout-launcher',
+  }) {
+    return [
+      '-c',
+      r'''
+pkg="$1"
+app="$2"
+if command -v pkexec >/dev/null 2>&1; then
+  pkexec dpkg -i "$pkg"
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    nohup "$app" >/dev/null 2>&1 &
+    exit 0
+  elif [ "$rc" -eq 126 ]; then
+    exit 0
+  fi
+fi
+xdg-open "$pkg" >/dev/null 2>&1 &
+''',
+      'scout-updater',
+      filePath,
+      relaunchCommand,
+    ];
+  }
+
   /// Launches a previously downloaded and verified self-update package for the
   /// current platform.
   Future<SelfUpdateLaunchResult> launchVerifiedUpdate(
@@ -237,13 +275,15 @@ class LauncherSelfUpdateService {
             'Disk image mounted. Drag Scout Launcher to your Applications folder.',
       );
     } else if (Platform.isLinux && lowerName.endsWith('.deb')) {
-      onStatusUpdate?.call('Opening package installer...');
-      await _runProcess('xdg-open', [filePath]);
+      onStatusUpdate?.call('Launching package installer and updating application...');
+      await _startDetached('/bin/sh', buildLinuxDebUpdaterArgs(filePath));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      _exitProcess(0);
       return SelfUpdateLaunchResult(
         filePath: filePath,
         action: SelfUpdateLaunchAction.linuxPackageOpened,
         statusMessage:
-            'Package opened. Follow system installer prompts to finalize update.',
+            'Installer launched. Approve the system prompt to install and relaunch.',
       );
     } else {
       return SelfUpdateLaunchResult(

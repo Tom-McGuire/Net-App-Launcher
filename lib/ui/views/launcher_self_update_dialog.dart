@@ -290,6 +290,32 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
                 ),
               ],
 
+              // Completion status banner when dialog remains open (e.g. macOS DMG)
+              if (!_isUpdating && _errorMessage == null && _status.isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.success.withValues(alpha: 0.15),
+                    border: Border.all(color: AppTheme.success),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, size: 18, color: AppTheme.success),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _status,
+                          style: TextStyle(fontSize: 11, color: AppTheme.success),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               // Progress bar during update
               if (_isUpdating) ...[
                 Container(
@@ -405,7 +431,7 @@ class _LauncherSelfUpdateDialogState extends State<LauncherSelfUpdateDialog> {
                       },
                     ),
                     if (activeAsset != null && activeAsset.downloadUrl.isNotEmpty) ...[
-                      if (isInstaller && Platform.isWindows)
+                      if (isInstaller && (Platform.isWindows || Platform.isLinux))
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.success,

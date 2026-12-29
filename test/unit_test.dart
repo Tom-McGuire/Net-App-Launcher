@@ -2238,6 +2238,39 @@ void main() {
       expect(File(verifiedPath).readAsBytesSync(), payload);
     });
 
+    test('Linux .deb self-update launches detached pkexec+relaunch updater and exits', () async {
+      final debPath = '/tmp/launcher_update_test/Net-App-Launcher_linux_amd64.deb';
+      final args = LauncherSelfUpdateService.buildLinuxDebUpdaterArgs(debPath);
+      expect(args.length, 5);
+      expect(args[0], '-c');
+      expect(args[1], contains('pkexec dpkg -i "\$pkg"'));
+      expect(args[1], contains('nohup "\$app"'));
+      expect(args[1], contains('xdg-open "\$pkg"'));
+      expect(args[1], isNot(contains(debPath))); // passed via $1, never interpolated
+      expect(args[3], debPath);
+      expect(args[4], '/usr/bin/scout-launcher');
+
+      if (Platform.isLinux) {
+        String? startedExe;
+        List<String>? startedArgs;
+        int? exitCode;
+
+        final service = LauncherSelfUpdateService(
+          startDetached: (exe, a) async {
+            startedExe = exe;
+            startedArgs = a;
+          },
+          exitProcess: (code) => exitCode = code,
+        );
+
+        final result = await service.launchVerifiedUpdate(debPath);
+        expect(startedExe, '/bin/sh');
+        expect(startedArgs, args);
+        expect(exitCode, 0);
+        expect(result.action, SelfUpdateLaunchAction.linuxPackageOpened);
+      }
+    });
+
     test('H3: loadApps during installOrUpdate does not throw RangeError or corrupt target app', () async {
       final chunkGate = Completer<void>();
       final archive = Archive();
