@@ -7,7 +7,7 @@ abstract final class SuiteMetadataConstants {
   static const String appTitle = 'Scout Launcher';
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: 'v1.1.0',
+    defaultValue: 'v1.1.1',
   );
   static const String launcherRepoName = 'Scout-Launcher';
   static const String legacyLauncherRepoName = 'Net-App-Launcher';

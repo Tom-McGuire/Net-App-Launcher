@@ -80,10 +80,26 @@ jobs:
           }
           flutter @buildArgs
           dart build cli --target=bin/scout.dart -o build\scout_cli
-          Copy-Item build\scout_cli\bundle\bin\scout.exe -Destination build\windows\x64\runner\Release\ -Force
+          New-Item -ItemType Directory -Force -Path build\windows\x64\runner\Release\cli\bin | Out-Null
+          New-Item -ItemType Directory -Force -Path build\windows\x64\runner\Release\cli\lib | Out-Null
+          Copy-Item build\scout_cli\bundle\bin\scout.exe -Destination build\windows\x64\runner\Release\cli\bin\scout.exe -Force
           if (Test-Path build\scout_cli\bundle\lib) {
-            Copy-Item build\scout_cli\bundle\lib\* -Destination build\windows\x64\runner\Release\ -Force
+            Copy-Item build\scout_cli\bundle\lib\* -Destination build\windows\x64\runner\Release\cli\lib\ -Force
           }
+          Set-Content -Path build\windows\x64\runner\Release\scout.cmd -Value "@echo off`r`n`"%~dp0cli\bin\scout.exe`" %*" -Encoding ASCII
+
+          # Smoke-test staged Windows CLI binary and root wrapper
+          $cliOut = & .\build\windows\x64\runner\Release\cli\bin\scout.exe version --json
+          if ($LASTEXITCODE -ne 0) { throw "scout.exe version failed with exit code $LASTEXITCODE" }
+          $parsed = $cliOut | ConvertFrom-Json
+          if (-not $parsed.ok) { throw "scout.exe version returned ok=false: $cliOut" }
+
+          $shimOut = & .\build\windows\x64\runner\Release\scout.cmd version --json
+          if ($LASTEXITCODE -ne 0) { throw "scout.cmd version failed with exit code $LASTEXITCODE" }
+          $parsedShim = $shimOut | ConvertFrom-Json
+          if (-not $parsedShim.ok) { throw "scout.cmd version returned ok=false: $shimOut" }
+          Write-Host "Windows scout CLI smoke test passed: $cliOut"
+
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "${{ github.event.repository.name }}_windows_x64.zip"
           choco install innosetup -y
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -103,11 +119,21 @@ jobs:
           esac
           flutter build linux --release $VER_FLAG
           dart build cli --target=bin/scout.dart -o build/scout_cli
-          cp build/scout_cli/bundle/bin/scout build/linux/x64/release/bundle/scout
-          chmod +x build/linux/x64/release/bundle/scout
+          mkdir -p build/linux/x64/release/bundle/bin
+          cp build/scout_cli/bundle/bin/scout build/linux/x64/release/bundle/bin/scout
+          chmod +x build/linux/x64/release/bundle/bin/scout
           if [ -d build/scout_cli/bundle/lib ]; then
             cp -n build/scout_cli/bundle/lib/* build/linux/x64/release/bundle/lib/ || true
           fi
+          ln -sf bin/scout build/linux/x64/release/bundle/scout
+
+          # Smoke-test staged Linux CLI binary and symlink
+          OUT_BIN="$(build/linux/x64/release/bundle/bin/scout version --json)"
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("ok") is True, d' "$OUT_BIN"
+          OUT_LINK="$(build/linux/x64/release/bundle/scout version --json)"
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("ok") is True, d' "$OUT_LINK"
+          echo "Linux staged scout CLI smoke test passed: $OUT_BIN"
+
           tar -czvf "${{ github.event.repository.name }}_linux_x64.tar.gz" -C build/linux/x64/release/bundle .
 
           # Package Debian installer (.deb)
@@ -118,7 +144,7 @@ jobs:
           mkdir -p "$PKG_DIR/usr/share/icons/hicolor/256x256/apps"
           mkdir -p "$PKG_DIR/DEBIAN"
 
-          cp -r build/linux/x64/release/bundle/* "$PKG_DIR/usr/lib/scout-launcher/"
+          cp -a build/linux/x64/release/bundle/. "$PKG_DIR/usr/lib/scout-launcher/"
           cp assets/icons/app_icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/scout-launcher.png"
 
           cat << 'EOF' > "$PKG_DIR/usr/bin/scout-launcher"
@@ -129,7 +155,7 @@ jobs:
 
           cat << 'EOF' > "$PKG_DIR/usr/bin/scout"
           #!/bin/sh
-          exec /usr/lib/scout-launcher/scout "$@"
+          exec /usr/lib/scout-launcher/bin/scout "$@"
           EOF
           chmod +x "$PKG_DIR/usr/bin/scout"
 
@@ -159,6 +185,12 @@ jobs:
 
           dpkg-deb --build "$PKG_DIR" "${{ github.event.repository.name }}_linux_amd64.deb"
 
+          # Smoke-test installed .deb package (/usr/bin/scout)
+          sudo dpkg -i "${{ github.event.repository.name }}_linux_amd64.deb"
+          OUT_DEB="$(/usr/bin/scout version --json)"
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("ok") is True, d' "$OUT_DEB"
+          echo "Linux .deb /usr/bin/scout smoke test passed: $OUT_DEB"
+
       # Step 5c: Build & Package macOS (Universal Zip & DMG)
       - name: Build macOS
         if: matrix.target == 'macos'
@@ -169,10 +201,23 @@ jobs:
           esac
           flutter build macos --release $VER_FLAG
           dart build cli --target=bin/scout.dart -o build/scout_cli
-          cp build/scout_cli/bundle/bin/scout build/macos/Build/Products/Release/scout
-          chmod +x build/macos/Build/Products/Release/scout
+          mkdir -p build/macos/Build/Products/Release/cli/bin build/macos/Build/Products/Release/cli/lib
+          cp build/scout_cli/bundle/bin/scout build/macos/Build/Products/Release/cli/bin/scout
+          chmod +x build/macos/Build/Products/Release/cli/bin/scout
+          if [ -d build/scout_cli/bundle/lib ]; then
+            cp build/scout_cli/bundle/lib/* build/macos/Build/Products/Release/cli/lib/
+          fi
+          ln -sf cli/bin/scout build/macos/Build/Products/Release/scout
+
+          # Smoke-test staged macOS CLI binary and symlink
+          OUT_BIN="$(build/macos/Build/Products/Release/cli/bin/scout version --json)"
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("ok") is True, d' "$OUT_BIN"
+          OUT_LINK="$(build/macos/Build/Products/Release/scout version --json)"
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("ok") is True, d' "$OUT_LINK"
+          echo "macOS staged scout CLI smoke test passed: $OUT_BIN"
+
           cd build/macos/Build/Products/Release
-          zip -r "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app scout
+          zip -r --symlinks "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app cli scout
           cd "$GITHUB_WORKSPACE"
 
           # Package DMG with Applications symlink
